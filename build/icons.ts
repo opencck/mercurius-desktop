@@ -36,7 +36,7 @@ export function icons(root: string): Plugin {
         return null;
       }
       const set = JSON.parse(readFileSync(join(root, 'node_modules/@iconify-json/lucide/icons.json'), 'utf8')) as IconifyJSON;
-      const wanted = names([join(root, 'src'), join(root, 'node_modules/@nuxt/ui/dist')]);
+      const wanted = names([join(root, 'src'), join(root, 'node_modules/@opencck/mercurius-ui/src'), join(root, 'node_modules/@nuxt/ui/dist')]);
       const subset = getIcons(set, wanted);
       if (subset === null) {
         throw new Error('no Lucide icons found');

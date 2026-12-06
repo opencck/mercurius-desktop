@@ -159,10 +159,15 @@ handle('account:signIn', async (server: unknown, key: unknown): Promise<SignInRe
     connect(account, url, invite.code);
     return { ok: true, remembered: false, server: address };
   }
-  account = { server: address, key: k };
-  connect(account, url);
-  remembered = await onDisk(() => keystore.save(address, k)).catch(() => false);
-  return { ok: true, remembered, server: address };
+  const mine: Account = { server: address, key: k };
+  account = mine;
+  connect(mine, url);
+  const saved = await onDisk(() => keystore.save(address, k)).catch(() => false);
+  // refused while saving: the account is already forgotten (and the file cleared after this save)
+  if (account === mine) {
+    remembered = saved;
+  }
+  return { ok: true, remembered: account === mine && saved, server: address };
 }, { ok: false, error: 'address' });
 
 handle('account:signOut', async (): Promise<void> => {

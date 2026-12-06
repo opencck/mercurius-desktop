@@ -1,2 +1,5 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+@import "@opencck/mercurius-ui/theme.css";
+
+@source "../../node_modules/@opencck/mercurius-ui/src";

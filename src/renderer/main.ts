@@ -6,4 +6,6 @@ import icons from 'virtual:icons';
 import App from './App.vue';
 
 addCollection(icons);
+// dark is the default of the design system (DESIGN.md in mercurius-ui)
+document.documentElement.classList.add('dark');
 createApp(App).use(ui).mount('#app');
