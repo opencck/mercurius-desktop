@@ -1,0 +1,107 @@
+// The words of the client in the three languages of the project; the language follows the system.
+const en = {
+  signInTitle: 'Connect to your agent',
+  signInHint: 'The owner of the agent gives you a key with /apikey new in the private chat.',
+  server: 'Address of the agent',
+  key: 'Key',
+  connect: 'Connect',
+  signOut: 'Sign out',
+  chats: 'Chats',
+  projects: 'Projects',
+  privateChat: 'Private chat',
+  write: 'Write a message…',
+  send: 'Send',
+  notSent: 'Not sent: the connection broke. Send it again.',
+  refresh: 'Refresh',
+  empty: 'Nothing here yet.',
+  projectChatNote: 'Project chats are shown for reference; you talk to the agent in the private chat.',
+  notRemembered: 'The system cannot encrypt the key, so it is not saved: you will sign in again next time.',
+  'state.idle': 'Not connected',
+  'state.connecting': 'Connecting…',
+  'state.online': 'Online',
+  'state.offline': 'No connection, trying again…',
+  'state.refused': 'The agent refused the key. Sign in again.',
+  'error.address': 'This is not an address of an agent.',
+  'error.insecure': 'Use https: without it the key would travel in the clear.',
+  'error.empty': 'Enter the address of the agent.',
+  'error.key': 'The key starts with mk_ and has 48 more characters.',
+  'access.own': 'yours',
+  'access.full': 'all rights',
+  'access.write': 'can write',
+  'access.read': 'can read',
+};
+
+type Words = typeof en;
+
+const ru: Words = {
+  signInTitle: 'Подключение к агенту',
+  signInHint: 'Ключ выдаёт владелец агента командой /apikey new в личном чате.',
+  server: 'Адрес агента',
+  key: 'Ключ',
+  connect: 'Подключиться',
+  signOut: 'Выйти',
+  chats: 'Чаты',
+  projects: 'Проекты',
+  privateChat: 'Личный чат',
+  write: 'Напишите сообщение…',
+  send: 'Отправить',
+  notSent: 'Не отправлено: связь прервалась. Отправьте снова.',
+  refresh: 'Обновить',
+  empty: 'Пока пусто.',
+  projectChatNote: 'Чаты проектов показаны для справки; с агентом вы говорите в личном чате.',
+  notRemembered: 'Система не умеет шифровать ключ, поэтому он не сохранён: в следующий раз войдите снова.',
+  'state.idle': 'Не подключено',
+  'state.connecting': 'Подключение…',
+  'state.online': 'На связи',
+  'state.offline': 'Нет связи, пробую снова…',
+  'state.refused': 'Агент не принял ключ. Войдите снова.',
+  'error.address': 'Это не адрес агента.',
+  'error.insecure': 'Нужен https: без него ключ пойдёт открытым текстом.',
+  'error.empty': 'Введите адрес агента.',
+  'error.key': 'Ключ начинается с mk_, за ним ещё 48 знаков.',
+  'access.own': 'ваш',
+  'access.full': 'все права',
+  'access.write': 'запись',
+  'access.read': 'чтение',
+};
+
+const cn: Words = {
+  signInTitle: '连接到你的代理',
+  signInHint: '代理的所有者在私聊中用 /apikey new 为你生成密钥。',
+  server: '代理地址',
+  key: '密钥',
+  connect: '连接',
+  signOut: '退出',
+  chats: '聊天',
+  projects: '项目',
+  privateChat: '私聊',
+  write: '输入消息…',
+  send: '发送',
+  notSent: '未发送：连接中断。请重新发送。',
+  refresh: '刷新',
+  empty: '这里还没有内容。',
+  projectChatNote: '项目聊天仅供查看；与代理对话请使用私聊。',
+  notRemembered: '系统无法加密密钥，因此未保存：下次需要重新登录。',
+  'state.idle': '未连接',
+  'state.connecting': '正在连接…',
+  'state.online': '在线',
+  'state.offline': '连接中断，正在重试…',
+  'state.refused': '代理拒绝了该密钥。请重新登录。',
+  'error.address': '这不是代理地址。',
+  'error.insecure': '请使用 https：否则密钥将以明文传输。',
+  'error.empty': '请输入代理地址。',
+  'error.key': '密钥以 mk_ 开头，后面还有 48 个字符。',
+  'access.own': '你的',
+  'access.full': '全部权限',
+  'access.write': '可写',
+  'access.read': '只读',
+};
+
+const lang = navigator.language.toLowerCase();
+const words: Words = lang.startsWith('ru') ? ru : lang.startsWith('zh') ? cn : en;
+
+export type WordKey = keyof Words;
+
+export function t(key: string): string {
+  return (words as Record<string, string>)[key] ?? key;
+}

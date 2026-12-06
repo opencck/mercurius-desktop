@@ -1,0 +1,36 @@
+{
+  "name": "mercurius-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop client of the Mercurius agent: sign in, chats, projects and the private chat",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist-electron/electron/main.js",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.electron.json",
+    "start": "npm run build && electron .",
+    "check": "vue-tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json && vitest run"
+  },
+  "dependencies": {
+    "@iconify/vue": "5.0.6",
+    "@nuxt/ui": "4.13.1",
+    "tailwindcss": "4.3.5",
+    "vue": "3.5.47",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@iconify-json/lucide": "1.2.164",
+    "@iconify/utils": "3.1.8",
+    "@types/node": "22.20.7",
+    "@types/ws": "8.18.2",
+    "@vitejs/plugin-vue": "6.1.1",
+    "electron": "45.6.1",
+    "typescript": "6.0.3",
+    "vite": "8.4.1",
+    "vitest": "5.1.2",
+    "vue-tsc": "3.4.0"
+  }
+}

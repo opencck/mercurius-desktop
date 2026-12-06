@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-electron/
+out/
+auto-imports.d.ts
+components.d.ts
+*.log
