@@ -11,7 +11,7 @@ function harness() {
   const dial: Dial = (url, key, ev) => {
     const link = { url, key, ev, sent: [] as string[], closed: false };
     links.push(link);
-    return { send: (t: string) => link.sent.push(t), close: () => { link.closed = true; } };
+    return { send: (t: string) => { link.sent.push(t); return true; }, close: () => { link.closed = true; } };
   };
   const connection = new Connection(dial, {
     state: (s, d) => states.push(d === undefined ? [s] : [s, d]),
@@ -88,5 +88,20 @@ describe('Connection', () => {
     old.ev.message('{"type":"typing"}');
     expect(h.frames).toEqual([]);
     expect(h.states.at(-1)).toEqual(['idle']);
+  });
+});
+
+describe('Connection with a dial of its own', () => {
+  it('uses the dial given to start instead of the default one', () => {
+    const h = harness();
+    const used: string[] = [];
+    h.connection.start('wss://a/connect/ws', '', (url, _key, ev) => {
+      used.push(url);
+      ev.open();
+      return { send: () => true, close: () => undefined };
+    });
+    expect(used).toEqual(['wss://a/connect/ws']);
+    expect(h.links).toEqual([]);
+    expect(h.states.at(-1)).toEqual(['online']);
   });
 });

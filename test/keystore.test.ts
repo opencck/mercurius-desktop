@@ -46,3 +46,12 @@ describe('Keystore', () => {
     expect(await store.load()).toBeNull();
   });
 });
+
+describe('Keystore with a device key', () => {
+  it('keeps the pinned server key next to the encrypted device key', async () => {
+    const path = file();
+    await new Keystore(path, reversing).save('https://a', '-----BEGIN PRIVATE KEY-----\nx\n', 'SHA256:' + 'ab'.repeat(32));
+    expect(readFileSync(path, 'utf8')).not.toContain('PRIVATE KEY');
+    expect(await new Keystore(path, reversing).load()).toEqual({ server: 'https://a', key: '-----BEGIN PRIVATE KEY-----\nx\n', serverKey: 'SHA256:' + 'ab'.repeat(32) });
+  });
+});

@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { entranceUrl, validKey } from './address.js';
 import { Connection } from './connection.js';
-import { Keystore } from './keystore.js';
+import { generateKey, parseInvite, publicOf, validServerKey } from './device.js';
+import { deviceDial, deviceUrl } from './device-dial.js';
+import { Keystore, type Account } from './keystore.js';
 import { wsDial } from './ws-dial.js';
 import type { AccountView, ConnectionState, SignInResult } from '../src/shared/bridge.js';
 import type { ServerFrame } from '../src/shared/frames.js';
@@ -18,7 +20,7 @@ const page = join(here, '..', '..', 'dist', 'index.html');
 const pageUrl = pathToFileURL(page).href;
 
 let window: BrowserWindow | null = null;
-let account: { server: string; key: string } | null = null;
+let account: Account | null = null;
 let remembered = false;
 let state: ConnectionState = 'idle';
 // Frames that come before the page listens (right after connecting, or while the window reopens) wait here.
@@ -53,8 +55,13 @@ const connection = new Connection(wsDial, {
   state: (next, detail) => {
     state = next;
     if (next === 'refused') {
-      // a wrong or revoked key is not kept and not dialled again: the person signs in anew
-      forget();
+      // a revoked key (401) or one never saved is forgotten; a device refused for another reason (a changed server
+      // key or address) keeps its saved key and is dialled again at the next start
+      if (detail === '401' || !remembered) {
+        forget();
+      } else {
+        connection.stop(false);
+      }
     }
     window?.webContents.send('state', next, detail);
   },
@@ -88,6 +95,37 @@ handle('page:ready', (): void => {
   }
 }, undefined);
 
+/**
+ * Connects an account: an `mk_` key over /api/ws, or a device key over /connect/ws. A new device brings its one-time
+ * code; it is saved only after the agent let it in, so a key the agent never accepted is not kept.
+ */
+function connect(acc: Account, url: string, code?: string): void {
+  backlog.length = 0;
+  if (acc.serverKey === undefined) {
+    connection.start(url, acc.key);
+    return;
+  }
+  let enroll = code;
+  const dial = deviceDial({ key: { privatePem: acc.key, publicPem: publicOf(acc.key) }, serverKey: acc.serverKey }, () => enroll, () => {
+    if (enroll !== undefined) {
+      enroll = undefined;
+      void onDisk(() => keystore.save(acc.server, acc.key, acc.serverKey)).then((saved) => {
+        if (account === acc) {
+          remembered = saved;
+          // the page asks for the account again on this
+          window?.webContents.send('state', state);
+        }
+      }, () => undefined);
+    }
+  });
+  connection.start(deviceUrl(url), '', dial);
+}
+
+function urlError(e: unknown): 'insecure' | 'empty' | 'address' {
+  const code = e instanceof Error ? e.message : '';
+  return code === 'insecure' || code === 'empty' ? code : 'address';
+}
+
 handle('account:get', (): AccountView => ({ server: account?.server ?? '', signedIn: account !== null, remembered, state }), { server: '', signedIn: false, remembered: false, state: 'idle' });
 
 handle('account:signIn', async (server: unknown, key: unknown): Promise<SignInResult> => {
@@ -95,21 +133,36 @@ handle('account:signIn', async (server: unknown, key: unknown): Promise<SignInRe
     return { ok: false, error: 'address' };
   }
   const k = key.trim();
-  if (!validKey(k)) {
+  // spec: brief/connections.md#вход-клиента-без-мессенджеров — the string bin/desktop-code.php prints: the address,
+  //       the server key to pin and a one-time code; the device makes its key and registers with the code
+  const invite = k.startsWith('mdc1.') ? parseInvite(k) : null;
+  if (k.startsWith('mdc1.') && invite === null) {
+    return { ok: false, error: 'code' };
+  }
+  if (invite === null && !validKey(k)) {
     return { ok: false, error: 'key' };
   }
+  const address = invite?.server ?? server.trim();
   let url: string;
   try {
-    url = entranceUrl(server);
+    url = entranceUrl(address);
   } catch (e) {
-    const code = e instanceof Error ? e.message : '';
-    return { ok: false, error: code === 'insecure' || code === 'empty' ? code : 'address' };
+    return { ok: false, error: urlError(e) };
   }
-  account = { server: server.trim(), key: k };
-  backlog.length = 0;
-  connection.start(url, k);
-  remembered = await onDisk(() => keystore.save(server.trim(), k)).catch(() => false);
-  return { ok: true, remembered };
+  if (invite !== null) {
+    // the code is spent on the first connection: without a place to keep the device key it would be lost with it
+    if (!keystore.canSave()) {
+      return { ok: false, error: 'unsafe' };
+    }
+    account = { server: address, key: generateKey().privatePem, serverKey: invite.serverKey };
+    remembered = false;
+    connect(account, url, invite.code);
+    return { ok: true, remembered: false, server: address };
+  }
+  account = { server: address, key: k };
+  connect(account, url);
+  remembered = await onDisk(() => keystore.save(address, k)).catch(() => false);
+  return { ok: true, remembered, server: address };
 }, { ok: false, error: 'address' });
 
 handle('account:signOut', async (): Promise<void> => {
@@ -188,10 +241,11 @@ if (!app.requestSingleInstanceLock()) {
     if (saved !== null) {
       try {
         const url = entranceUrl(saved.server);
-        if (validKey(saved.key)) {
+        const device = saved.serverKey !== undefined && validServerKey(saved.serverKey) && saved.key.startsWith('-----BEGIN');
+        if (device || (saved.serverKey === undefined && validKey(saved.key))) {
           account = saved;
           remembered = true;
-          connection.start(url, saved.key);
+          connect(saved, url);
         }
       } catch {
         // a damaged address: the person signs in again

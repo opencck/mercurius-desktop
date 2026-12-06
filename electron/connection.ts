@@ -12,7 +12,8 @@ export interface LinkEvents {
 }
 
 export interface Link {
-  send(text: string): void;
+  /** false — the frame did not leave (too big, not ready) */
+  send(text: string): boolean;
   close(): void;
 }
 
@@ -37,13 +38,14 @@ export class Connection {
   private online = false;
   private pause = FIRST_PAUSE;
   private cancelRetry: (() => void) | null = null;
-  private target: { url: string; key: string } | null = null;
+  private target: { url: string; key: string; dial: Dial } | null = null;
 
   constructor(private readonly dial: Dial, private readonly listener: Listener, private readonly clock: Clock) {}
 
-  start(url: string, key: string): void {
+  /** @param dial how to reach the agent for this account; the one given to the constructor by default */
+  start(url: string, key: string, dial: Dial = this.dial): void {
     this.stop(false);
-    this.target = { url, key };
+    this.target = { url, key, dial };
     this.pause = FIRST_PAUSE;
     this.connect();
   }
@@ -67,8 +69,7 @@ export class Connection {
     if (!this.online || this.link === null) {
       return false;
     }
-    this.link.send(JSON.stringify(frame));
-    return true;
+    return this.link.send(JSON.stringify(frame));
   }
 
   private connect(): void {
@@ -79,7 +80,7 @@ export class Connection {
     const generation = ++this.generation;
     const current = () => generation === this.generation;
     this.listener.state('connecting');
-    this.link = this.dial(target.url, target.key, {
+    this.link = target.dial(target.url, target.key, {
       open: () => {
         if (current()) {
           this.online = true;

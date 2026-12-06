@@ -18,7 +18,7 @@ watch(() => props.lines.length, async () => {
 const busy = ref(false);
 
 // The draft is cleared only when the message really left: a send without a link keeps the text.
-async function submit(): Promise<void> {
+async function onSubmit(): Promise<void> {
   const text = draft.value.trim();
   if (text === '' || !props.online || busy.value) {
     return;
@@ -36,7 +36,7 @@ async function submit(): Promise<void> {
 function onKey(e: KeyboardEvent): void {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
-    void submit();
+    void onSubmit();
   }
 }
 </script>
@@ -56,7 +56,7 @@ function onKey(e: KeyboardEvent): void {
       </div>
       <p v-if="typing" class="text-xs text-muted">…</p>
     </div>
-    <form class="flex gap-2 border-t border-default p-3" @submit.prevent="submit">
+    <form class="flex gap-2 border-t border-default p-3" @submit.prevent="onSubmit">
       <UTextarea v-model="draft" :placeholder="t('write')" :rows="1" autoresize :maxrows="8" class="flex-1" @keydown="onKey" />
       <UButton type="submit" icon="i-lucide-send" :disabled="!online || draft.trim() === ''">{{ t('send') }}</UButton>
     </form>

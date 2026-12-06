@@ -1,6 +1,7 @@
 // A link over the ws library: it sends the key in the Authorization header, which the browser WebSocket cannot.
 import WebSocket from 'ws';
 import type { Dial } from './connection.js';
+import { textOf } from './device-dial.js';
 
 const MAX_FRAME = 32 * 1024 * 1024; // the agent sends frames up to 30 MB
 const OPEN_TIMEOUT = 15_000;
@@ -46,7 +47,7 @@ export const wsDial: Dial = (url, key, events) => {
   socket.on('message', (data, binary) => {
     alive();
     if (!binary) {
-      events.message(data.toString());
+      events.message(textOf(data));
     }
   });
   socket.on('unexpected-response', (_req, res) => {
@@ -57,7 +58,10 @@ export const wsDial: Dial = (url, key, events) => {
   socket.on('error', () => finish());
   socket.on('close', () => finish());
   return {
-    send: (text) => socket.send(text),
+    send: (text) => {
+      socket.send(text);
+      return true;
+    },
     close: () => {
       done = true;
       stopTimers();

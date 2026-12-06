@@ -17,7 +17,7 @@ async function submit(): Promise<void> {
     const result = await window.mercurius.signIn(address.value, key.value);
     if (result.ok) {
       key.value = '';
-      emit('signedIn', address.value.trim(), result.remembered);
+      emit('signedIn', result.server, result.remembered);
     } else {
       error.value = t('error.' + result.error);
     }
@@ -39,7 +39,7 @@ async function submit(): Promise<void> {
           <UInput v-model="address" placeholder="https://agent.example" autocomplete="url" class="w-full" />
         </UFormField>
         <UFormField :label="t('key')">
-          <UInput v-model="key" type="password" placeholder="mk_…" autocomplete="off" class="w-full" />
+          <UInput v-model="key" type="password" placeholder="mdc1.… / mk_…" autocomplete="off" class="w-full" />
         </UFormField>
         <p v-if="error !== ''" class="text-sm text-error">{{ error }}</p>
         <UButton type="submit" :loading="busy" block>{{ t('connect') }}</UButton>

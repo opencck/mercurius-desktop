@@ -7,11 +7,21 @@ Slack. This is the first version: sign in, the private chat with the agent, and 
 
 ## Sign in
 
-1. The owner of the agent gives you a key: `/apikey new <participant number>` in the private chat with the agent.
-   The key is shown once.
-2. Start the client, enter the address of the agent (`https://agent.example`) and the key (`mk_…`).
+**With a code from the server** — works even when the agent has no Telegram or Slack:
 
-The client connects to `wss://<address>/api/ws`. Plain `http` is accepted only for `localhost`: anywhere else the key
+1. On the server: `docker compose exec app php bin/desktop-code.php`. It prints one line starting with `mdc1.`
+   (valid 10 minutes, once).
+2. Paste that line into the client. The address comes with it.
+
+The client makes its own device key, checks that the agent proves the server key named in the line, and registers
+over `wss://<address>/connect/ws`. Later sign-ins use the device key; no password. The owner sees the client in
+`/machine` and can disconnect it there.
+
+**With a key** — for an existing participant: the owner gives a key with `/apikey new <participant number>` in the
+private chat; enter the address of the agent (`https://agent.example`) and the key (`mk_…`). The client then connects
+to `wss://<address>/api/ws`.
+
+ Plain `http` is accepted only for `localhost`: anywhere else the key
 would travel in the clear. The client sees exactly what you see in Telegram — your projects and the ones shared with
 you, nothing more.
 
@@ -43,7 +53,7 @@ Node.js 22.12 or newer.
 ```
 npm ci
 npm start        # build and run
-npm run check    # type checks and tests
+npm run check    # type checks, ESLint and tests
 ```
 
 ## License

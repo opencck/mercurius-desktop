@@ -63,6 +63,8 @@ function onState(next: ConnectionState): void {
     signInNotice.value = t('state.refused');
   }
   if (next === 'online') {
+    // a new device is saved once the agent lets it in: ask again whether it was remembered
+    void bridge.account().then((a) => { remembered.value = a.remembered; });
     void bridge.ask('projects');
     void bridge.ask('chats');
   }

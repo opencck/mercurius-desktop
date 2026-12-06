@@ -9,10 +9,16 @@ export interface Cipher {
   decrypt(data: Buffer): string;
 }
 
-export type Account = { server: string; key: string };
+/** key — an `mk_` key, or the private key of the device (PEM) with the pinned fingerprint of the server's key */
+export type Account = { server: string; key: string; serverKey?: string };
 
 export class Keystore {
   constructor(private readonly file: string, private readonly cipher: Cipher) {}
+
+  /** whether a key can be kept at all: without system encryption it is not written */
+  canSave(): boolean {
+    return this.cipher.available();
+  }
 
   async load(): Promise<Account | null> {
     try {
@@ -20,22 +26,26 @@ export class Keystore {
       if (typeof v !== 'object' || v === null) {
         return null;
       }
-      const { server, key } = v as Record<string, unknown>;
+      const { server, key, serverKey } = v as Record<string, unknown>;
       if (typeof server !== 'string' || typeof key !== 'string' || !this.cipher.available()) {
         return null;
       }
-      return { server, key: this.cipher.decrypt(Buffer.from(key, 'base64')) };
+      const account: Account = { server, key: this.cipher.decrypt(Buffer.from(key, 'base64')) };
+      if (typeof serverKey === 'string') {
+        account.serverKey = serverKey;
+      }
+      return account;
     } catch {
       return null;
     }
   }
 
   /** Writes the account; false — the system cannot encrypt, nothing was written. */
-  async save(server: string, key: string): Promise<boolean> {
+  async save(server: string, key: string, serverKey?: string): Promise<boolean> {
     if (!this.cipher.available()) {
       return false;
     }
-    const body = JSON.stringify({ server, key: this.cipher.encrypt(key).toString('base64') });
+    const body = JSON.stringify({ server, key: this.cipher.encrypt(key).toString('base64'), ...(serverKey === undefined ? {} : { serverKey }) });
     const tmp = this.file + '.tmp';
     await writeFile(tmp, body, { mode: 0o600 });
     await rename(tmp, this.file);

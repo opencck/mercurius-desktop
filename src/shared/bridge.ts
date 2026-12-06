@@ -5,7 +5,7 @@ export type ConnectionState = 'idle' | 'connecting' | 'online' | 'offline' | 're
 
 export type AccountView = { server: string; signedIn: boolean; remembered: boolean; state: ConnectionState };
 
-export type SignInResult = { ok: true; remembered: boolean } | { ok: false; error: 'address' | 'insecure' | 'empty' | 'key' };
+export type SignInResult = { ok: true; remembered: boolean; server: string } | { ok: false; error: 'address' | 'insecure' | 'empty' | 'key' | 'code' | 'unsafe' };
 
 export interface Bridge {
   /** The page listens now: frames that came before are handed over. */
