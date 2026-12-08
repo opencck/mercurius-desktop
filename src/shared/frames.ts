@@ -1,5 +1,5 @@
 // Frames of the WebSocket API of the agent, as the client reads and sends them.
-// spec: brief/operations.md#второй-канал-websocket-api (main repository) — frame types and fields
+// spec: brief/operations.md#второй-мессенджер-websocket-api (main repository) — frame types and fields
 // Everything from the server is untrusted: each field is checked, unknown frames and malformed items are dropped,
 // and text is only ever shown as text.
 

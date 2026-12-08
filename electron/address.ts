@@ -1,5 +1,5 @@
 // The address of the agent and the key, as the person types them.
-// spec: brief/operations.md#второй-канал-websocket-api (main repository) — entrance GET /api/ws, key mk_ + 48 hex
+// spec: brief/operations.md#второй-мессенджер-websocket-api (main repository) — entrance GET /api/ws, key mk_ + 48 hex
 
 const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
 
