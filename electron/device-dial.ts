@@ -15,7 +15,7 @@ const HANDSHAKE_TIMEOUT = 30_000;
 const MAX_HANDSHAKE_MESSAGE = 16 * 1024;
 /**
  * Denials that will not change by trying again. Only "revoked" means the device is gone for good (401: forget the
- * key); the rest — a changed server key or address, a spent code — stop the client but keep the key (403), so a
+ * key); the rest — a changed instance key or address, a spent code — stop the client but keep the key (403), so a
  * misconfigured server does not cost the person their registered device.
  */
 const FOR_GOOD = new Set(['auth', 'enroll', 'role', 'version', 'pending_limit']);
@@ -220,7 +220,7 @@ export function textOf(data: WebSocket.RawData): string {
   return data instanceof ArrayBuffer ? Buffer.from(data).toString('utf8') : data.toString('utf8');
 }
 
-/** The device entrance of the agent at this address. */
+/** The device endpoint of the agent at this address. */
 export function deviceUrl(entrance: string): string {
   return entrance.replace(/\/api\/ws$/, '/connect/ws');
 }

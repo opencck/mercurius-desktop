@@ -82,7 +82,7 @@ export function validPolicy(p: unknown): p is Policy {
 
 /**
  * The string `bin/desktop-code.php` prints: `mdc1.` and base64url of {server, key, code}. Null when it is anything
- * else — the address, the server key and the code are then entered by hand.
+ * else — the address, the instance key and the code are then entered by hand.
  */
 export function parseInvite(text: string): Invite | null {
   const t = text.trim();

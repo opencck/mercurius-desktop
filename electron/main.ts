@@ -134,7 +134,7 @@ handle('account:signIn', async (server: unknown, key: unknown): Promise<SignInRe
   }
   const k = key.trim();
   // spec: brief/connections.md#вход-клиента-без-мессенджеров — the string bin/desktop-code.php prints: the address,
-  //       the server key to pin and a one-time code; the device makes its key and registers with the code
+  //       the instance key to pin and a one-time code; the device makes its key and registers with the code
   const invite = k.startsWith('mdc1.') ? parseInvite(k) : null;
   if (k.startsWith('mdc1.') && invite === null) {
     return { ok: false, error: 'code' };

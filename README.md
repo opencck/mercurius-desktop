@@ -13,7 +13,7 @@ Slack. This is the first version: sign in, the private chat with the agent, and 
    (valid 10 minutes, once).
 2. Paste that line into the client. The address comes with it.
 
-The client makes its own device key, checks that the agent proves the server key named in the line, and registers
+The client makes its own device key, checks that the agent proves the instance key named in the line, and registers
 over `wss://<address>/connect/ws`. Later sign-ins use the device key; no password. The owner sees the client in
 `/machine` and can disconnect it there.
 

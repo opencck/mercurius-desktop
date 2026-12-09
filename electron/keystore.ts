@@ -9,7 +9,7 @@ export interface Cipher {
   decrypt(data: Buffer): string;
 }
 
-/** key — an `mk_` key, or the private key of the device (PEM) with the pinned fingerprint of the server's key */
+/** key — a WebSocket API key (`mk_`), or the private key of the device (PEM) with the pinned fingerprint of the instance key */
 export type Account = { server: string; key: string; serverKey?: string };
 
 export class Keystore {

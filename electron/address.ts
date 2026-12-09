@@ -1,10 +1,10 @@
 // The address of the agent and the key, as the person types them.
-// spec: brief/operations.md#второй-мессенджер-websocket-api (main repository) — entrance GET /api/ws, key mk_ + 48 hex
+// spec: brief/operations.md#второй-мессенджер-websocket-api (main repository) — endpoint GET /api/ws, WebSocket API key mk_ + 48 hex
 
 const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**
- * The WebSocket entrance of the agent at this address. Plain http is accepted only for this computer: anywhere else
+ * The WebSocket endpoint of the agent at this address. Plain http is accepted only for this computer: anywhere else
  * the key would travel in the clear. Credentials, a query or a fragment in the address are refused.
  */
 export function entranceUrl(input: string): string {
