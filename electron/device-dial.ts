@@ -1,7 +1,7 @@
 // A link over /connect/ws as a device of type "chat" (the field role): the handshake of mercurius-device.1, then
 // JSON-RPC.
 // Frames of the agent come as the notification chat.frame, the client's frames go as the request chat.send.
-// spec: brief/connections.md#клиент-для-рабочего-стола (main repository)
+// spec: brief/connections.md#клиент-как-мессенджер-и-устройство (main repository)
 // ref: clients/connect/device/handshake.go@00aa3a6 (Dial) — the same steps; no streams here: a chat device has none
 import { randomBytes } from 'node:crypto';
 import { arch, hostname, userInfo } from 'node:os';

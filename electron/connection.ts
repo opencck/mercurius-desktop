@@ -1,5 +1,5 @@
 // The connection to the agent: one link at a time, dialled again after a break with a growing pause.
-// Lives in the main process; the renderer only sees the state and the frames (spec: brief/connections.md#клиент-для-рабочего-стола).
+// Lives in the main process; the renderer only sees the state and the frames (spec: brief/connections.md#заготовка-клиента).
 import { parseServerFrame, type ClientFrame, type ServerFrame } from '../src/shared/frames.js';
 
 export type State = 'idle' | 'connecting' | 'online' | 'offline' | 'refused';

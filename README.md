@@ -14,10 +14,10 @@ Slack. This is the first version: sign in, the private chat with the agent, and 
 2. Paste that line into the client. The address comes with it.
 
 The client makes its own device key, checks that the agent proves the instance key named in the line, and registers
-over `wss://<address>/connect/ws`. Later sign-ins use the device key; no password. The owner sees the client in
+over `wss://<address>/connect/ws`. Later sign-ins use the device key; no password. The agent owner sees the client in
 `/machine` and can disconnect it there.
 
-**With a key** — for an existing participant: the owner gives a key with `/apikey new <participant number>` in the
+**With a key** — for an existing member: the agent owner gives a key with `/apikey new <member number>` in the
 private chat; enter the address of the agent (`https://agent.example`) and the key (`mk_…`). The client then connects
 to `wss://<address>/api/ws`.
 
@@ -26,7 +26,7 @@ would travel in the clear. The client sees exactly what you see in Telegram — 
 you, nothing more.
 
 The key is kept by the system: Windows DPAPI, macOS Keychain, or the Linux secret service. If the system cannot
-encrypt it, the key is not saved and you sign in again next time. **Sign out** deletes it. The owner revokes a key
+encrypt it, the key is not saved and you sign in again next time. **Sign out** deletes it. The agent owner revokes a key
 with `/apikey revoke <number>`; the client then stops and asks you to sign in again.
 
 ## What it shows

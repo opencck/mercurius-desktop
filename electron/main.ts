@@ -1,5 +1,5 @@
 // The main process: owns the window, the key and the connection to the agent. The page gets state and frames only.
-// spec: brief/connections.md#клиент-для-рабочего-стола (main repository)
+// spec: brief/connections.md#заготовка-клиента (main repository)
 import { app, BrowserWindow, ipcMain, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';

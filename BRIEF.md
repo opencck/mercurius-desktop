@@ -1,6 +1,6 @@
 # BRIEF — mercurius-desktop
 
-Клиент Меркурия для рабочего стола: мессенджер наравне с Telegram и Slack, позже с голосовыми сообщениями. Решения
+Клиент Меркуриуса для рабочего стола: мессенджер наравне с Telegram и Slack, позже с голосовыми сообщениями. Решения
 подсистемы — в спецификации основного репозитория:
 [клиент для рабочего стола](https://github.com/opencck/mercurius/blob/master/brief/connections.md#клиент-для-рабочего-стола)
 и [WebSocket API](https://github.com/opencck/mercurius/blob/master/brief/operations.md#второй-мессенджер-websocket-api).
