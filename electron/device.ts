@@ -67,7 +67,7 @@ export function clientData(aud: string, serverNonce: string, clientNonce: string
 
 const int = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 
-/** The server's policy within the bounds the protocol allows. */
+/** The server's link params (the field policy) within the bounds the protocol allows. */
 export function validPolicy(p: unknown): p is Policy {
   if (typeof p !== 'object' || p === null) {
     return false;
