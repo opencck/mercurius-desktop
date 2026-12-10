@@ -36,7 +36,7 @@ const personal = computed(() => (agent.value === null || agent.value.member === 
 const openedChat = computed(() => (opened.value === null ? null : own(agent.value?.chats ?? {}, opened.value) ?? null));
 const projects = computed(() => Object.values(agent.value?.projects ?? {}));
 // the shell's badge has no word for a device waiting for the owner (the alert below says it): shown as connecting
-const shellState = computed(() => (agent.value === null || agent.value.connection === 'pending' ? 'connecting' : agent.value.connection));
+const shellState = computed(() => (agent.value === null ? 'connecting' : agent.value.connection));
 
 // the member's own chat is known after the hello: it is shown first
 watch(personal, (chat) => {
