@@ -3,7 +3,7 @@
 **English** | [Русский](README.ru.md) | [中文](README.cn.md)
 
 Desktop client of your own [Mercurius](https://github.com/opencck/mercurius) agent: a messenger next to Telegram and
-Slack. This is the first version: sign in, the private chat with the agent, and the lists of your projects and chats.
+Slack. Sign in, the private chat with the agent, your chats and projects.
 
 ## Sign in
 
@@ -17,34 +17,40 @@ The client makes its own device key, checks that the agent proves the instance k
 over `wss://<address>/connect/ws`. Later sign-ins use the device key; no password. The agent owner sees the client in
 `/machine` and can disconnect it there.
 
-**With a key** — for an existing member: the agent owner gives a key with `/apikey new <member number>` in the
-private chat; enter the address of the agent (`https://agent.example`) and the key (`mk_…`). The client then connects
-to `wss://<address>/api/ws`.
+The client reaches the agent only as a device: keys of the WebSocket API (`mk_…`) no longer sign in. Plain `http`
+is accepted only for `localhost`: anywhere else the link would travel in the clear. The client sees exactly what you
+see in Telegram — your projects and the ones shared with you, nothing more.
 
- Plain `http` is accepted only for `localhost`: anywhere else the key
-would travel in the clear. The client sees exactly what you see in Telegram — your projects and the ones shared with
-you, nothing more.
-
-The key is kept by the system: Windows DPAPI, macOS Keychain, or the Linux secret service. If the system cannot
-encrypt it, the key is not saved and you sign in again next time. **Sign out** deletes it. The agent owner revokes a key
-with `/apikey revoke <number>`; the client then stops and asks you to sign in again.
+The device key is kept by the system: Windows DPAPI, macOS Keychain, or the Linux secret service. If the system cannot
+encrypt it, the code is not spent: the client refuses it. **Sign out** deletes the key. When the agent owner
+disconnects the device, the client stops and asks you to sign in again.
 
 ## What it shows
 
-- **Private chat** — your messages and the agent's answers, buttons of its messages, files by name.
-- **Chats** — your private chat and the chats of your projects (for reference for now).
+- **Private chat** — your messages and the agent's answers as they are written, the steps of its work, buttons of its
+  messages, pictures that are files of the chat, other files by name; a stop button while it works; a message that
+  did not leave can be sent again without being sent twice.
+- **Chats** — the chats you see, by project; open one to read and write in it.
 - **Projects** — name, goal, status and your access.
+- **Settings** in the header — language (English, Russian, Chinese), theme (dark, light) and the view; kept on this
+  computer and applied on the sign-in screen too.
 
-Messages are shown as plain text: markup from the agent is not rendered.
+Answers are drawn from Markdown without HTML: a link opens in your browser only after you confirm it; a picture shows
+only when it is a file of the chat.
 
 ## Security
 
 - The page has no access to Node.js or the system (`contextIsolation`, `sandbox`, no `nodeIntegration`). The key and
-  the connection live in the main process; the page receives state and frames only.
-- The Content Security Policy allows only the client's own files: no remote scripts, styles, fonts or connections.
-  Icons are built in.
+  the connection live in the main process; the page gets the texts of the protocol over a narrow bridge, and the main
+  process checks what the page sends (a text within the 1 MiB frame).
+- The Content Security Policy allows only the client's own files: no remote scripts, styles, fonts or connections;
+  pictures of a chat are `blob:` addresses made from bytes the main process fetched with a one-time ticket. Icons are
+  built in.
 - New windows, navigation away from the page, webviews and browser permissions (camera, microphone, notifications…)
   are refused. A web link opens in your browser.
+
+The protocol, the state, the shell and the render come from [mercurius-ui](https://github.com/opencck/mercurius-ui),
+pinned by commit; the main process is bundled with its protocol core from the TypeScript sources.
 
 ## Build
 
