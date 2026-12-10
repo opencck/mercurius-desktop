@@ -1,11 +1,11 @@
-// The address of the agent and the key, as the person types them.
-// spec: brief/operations.md#второй-мессенджер-websocket-api (main repository) — endpoint GET /api/ws, WebSocket API key mk_ + 48 hex
+// The address of the agent, as the sign-in line names it.
+// spec: brief/client-app.md#вход-в-клиентское-приложение (main repository) — every way ends with a device on /connect/ws
 
 const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**
- * The WebSocket endpoint of the agent at this address. Plain http is accepted only for this computer: anywhere else
- * the key would travel in the clear. Credentials, a query or a fragment in the address are refused.
+ * The device endpoint of the agent at this address. Plain http is accepted only for this computer: anywhere else the
+ * link would travel in the clear. Credentials, a query or a fragment in the address are refused.
  */
 export function entranceUrl(input: string): string {
   const text = input.trim();
@@ -28,9 +28,10 @@ export function entranceUrl(input: string): string {
     throw new Error('address');
   }
   const base = url.pathname.replace(/\/+$/, '');
-  return `${scheme}//${url.host}${base}/api/ws`;
+  return `${scheme}//${url.host}${base}/connect/ws`;
 }
 
-export function validKey(key: string): boolean {
-  return /^mk_[0-9a-f]{48}$/.test(key);
+/** The http(s) origin and base path of the agent, where its file tickets are fetched. */
+export function httpBase(input: string): string {
+  return entranceUrl(input).replace(/^ws/, 'http').replace(/\/connect\/ws$/, '');
 }

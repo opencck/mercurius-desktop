@@ -5,12 +5,12 @@
   "description": "Desktop client of the Mercurius agent: sign in, chats, projects and the private chat",
   "license": "MIT",
   "type": "module",
-  "main": "dist-electron/electron/main.js",
+  "main": "dist-electron/main.js",
   "engines": {
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "vite build && tsc -p tsconfig.electron.json",
+    "build": "vite build && vite build -c vite.main.config.ts && vite build -c vite.main.config.ts --mode preload",
     "start": "npm run build && electron .",
     "lint": "eslint .",
     "check": "vue-tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json && eslint . && vitest run"
@@ -18,7 +18,7 @@
   "dependencies": {
     "@iconify/vue": "5.0.6",
     "@nuxt/ui": "4.13.1",
-    "@opencck/mercurius-ui": "git+https://github.com/opencck/mercurius-ui.git#66b37657cebd889e5fb5fef82735d0184afc99d6",
+    "@opencck/mercurius-ui": "git+https://github.com/opencck/mercurius-ui.git#7e80038bdca31e495b2de55d3198858067aab603",
     "tailwindcss": "4.3.5",
     "vue": "3.5.47",
     "ws": "8.23.1"

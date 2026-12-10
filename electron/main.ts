@@ -1,32 +1,30 @@
-// The main process: owns the window, the key and the connection to the agent. The page gets state and frames only.
-// spec: brief/connections.md#заготовка-клиента (main repository)
-import { app, BrowserWindow, ipcMain, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron';
+// The main process: owns the window, the device key and the links to the agent. The page runs the protocol client of
+// mercurius-ui over the texts of JSON-RPC that the links carry; it never sees the key.
+// spec: brief/client-app.md#носители-и-возможности (main repository)
+// spec: brief/connections.md#клиент-для-рабочего-стола (main repository)
+import { app, BrowserWindow, ipcMain, safeStorage, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { entranceUrl, validKey } from './address.js';
-import { Connection } from './connection.js';
-import { generateKey, parseInvite, publicOf, validServerKey } from './device.js';
-import { deviceDial, deviceUrl } from './device-dial.js';
+import { parseInvite, validServerKey } from '@opencck/mercurius-ui/protocol';
+import { entranceUrl, httpBase } from './address.js';
+import { desktopDial } from './dial.js';
+import { fetchImage } from './files.js';
+import { generateKey } from './identity.js';
 import { Keystore, type Account } from './keystore.js';
-import { wsDial } from './ws-dial.js';
-import type { AccountView, ConnectionState, SignInResult } from '../src/shared/bridge.js';
-import type { ServerFrame } from '../src/shared/frames.js';
+import { LinkHub } from './links.js';
+import type { AccountView, SignInResult } from '../src/shared/bridge.js';
 
-const MAX_TEXT = 100_000;
-const MAX_DATA = 1_000;
+const MAX_LINE = 2_000;
 
 const here = import.meta.dirname;
-const page = join(here, '..', '..', 'dist', 'index.html');
+const page = join(here, '..', 'dist', 'index.html');
 const pageUrl = pathToFileURL(page).href;
 
 let window: BrowserWindow | null = null;
 let account: Account | null = null;
+/** the one-time code of a new device, spent by its first connection that the agent let in */
+let enroll: string | undefined;
 let remembered = false;
-let state: ConnectionState = 'idle';
-// Frames that come before the page listens (right after connecting, or while the window reopens) wait here.
-let pageReady = false;
-const backlog: ServerFrame[] = [];
-const MAX_BACKLOG = 500;
 
 const keystore = new Keystore(join(app.getPath('userData'), 'account.json'), {
   // On Linux without a keyring Electron falls back to "basic_text": a fixed password, as good as plain text.
@@ -44,43 +42,27 @@ function onDisk<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+const links = new LinkHub((event) => {
+  if (event.kind === 'closed' && event.refused !== null) {
+    // a revoked key (401) or one never saved is forgotten; a device refused for another reason (a changed server key
+    // or address) keeps its saved key and is dialled again at the next start
+    if (event.refused === 401 || !remembered) {
+      forget();
+    }
+  }
+  window?.webContents.send('link', event);
+});
+
 function forget(): void {
-  connection.stop(false);
+  links.closeAll();
   account = null;
+  enroll = undefined;
   remembered = false;
   void onDisk(() => keystore.clear()).catch(() => undefined);
 }
 
-const connection = new Connection(wsDial, {
-  state: (next, detail) => {
-    state = next;
-    if (next === 'refused') {
-      // a revoked key (401) or one never saved is forgotten; a device refused for another reason (a changed server
-      // key or address) keeps its saved key and is dialled again at the next start
-      if (detail === '401' || !remembered) {
-        forget();
-      } else {
-        connection.stop(false);
-      }
-    }
-    window?.webContents.send('state', next, detail);
-  },
-  frame: (frame) => {
-    if (pageReady && window !== null) {
-      window.webContents.send('frame', frame);
-    } else if (backlog.length < MAX_BACKLOG) {
-      backlog.push(frame);
-    }
-  },
-}, {
-  later: (ms, fn) => {
-    const t = setTimeout(fn, ms);
-    return () => clearTimeout(t);
-  },
-});
-
 /** Only our own page may call the main process. */
-function fromPage(event: IpcMainInvokeEvent): boolean {
+function fromPage(event: IpcMainInvokeEvent | IpcMainEvent): boolean {
   return event.senderFrame?.url === pageUrl && event.sender === window?.webContents;
 }
 
@@ -88,37 +70,12 @@ function handle<A extends unknown[], R>(channel: string, fn: (...args: A) => R |
   ipcMain.handle(channel, (event, ...args) => (fromPage(event) ? fn(...(args as A)) : refused));
 }
 
-handle('page:ready', (): void => {
-  pageReady = true;
-  for (const frame of backlog.splice(0)) {
-    window?.webContents.send('frame', frame);
-  }
-}, undefined);
-
-/**
- * Connects an account: an `mk_` key over /api/ws, or a device key over /connect/ws. A new device brings its one-time
- * code; it is saved only after the agent let it in, so a key the agent never accepted is not kept.
- */
-function connect(acc: Account, url: string, code?: string): void {
-  backlog.length = 0;
-  if (acc.serverKey === undefined) {
-    connection.start(url, acc.key);
-    return;
-  }
-  let enroll = code;
-  const dial = deviceDial({ key: { privatePem: acc.key, publicPem: publicOf(acc.key) }, serverKey: acc.serverKey }, () => enroll, () => {
-    if (enroll !== undefined) {
-      enroll = undefined;
-      void onDisk(() => keystore.save(acc.server, acc.key, acc.serverKey)).then((saved) => {
-        if (account === acc) {
-          remembered = saved;
-          // the page asks for the account again on this
-          window?.webContents.send('state', state);
-        }
-      }, () => undefined);
+function listen(channel: string, fn: (...args: unknown[]) => void): void {
+  ipcMain.on(channel, (event, ...args: unknown[]) => {
+    if (fromPage(event)) {
+      fn(...args);
     }
   });
-  connection.start(deviceUrl(url), '', dial);
 }
 
 function urlError(e: unknown): 'insecure' | 'empty' | 'address' {
@@ -126,65 +83,77 @@ function urlError(e: unknown): 'insecure' | 'empty' | 'address' {
   return code === 'insecure' || code === 'empty' ? code : 'address';
 }
 
-handle('account:get', (): AccountView => ({ server: account?.server ?? '', signedIn: account !== null, remembered, state }), { server: '', signedIn: false, remembered: false, state: 'idle' });
+handle('account:get', (): AccountView => ({ server: account?.server ?? '', signedIn: account !== null, remembered }), { server: '', signedIn: false, remembered: false });
 
-handle('account:signIn', async (server: unknown, key: unknown): Promise<SignInResult> => {
-  if (typeof server !== 'string' || typeof key !== 'string' || server.length > 2000) {
-    return { ok: false, error: 'address' };
-  }
-  const k = key.trim();
-  // spec: brief/connections.md#вход-клиента-без-мессенджеров — the string bin/desktop-code.php prints: the address,
-  //       the instance key to pin and a one-time code; the device makes its key and registers with the code
-  const invite = k.startsWith('mdc1.') ? parseInvite(k) : null;
-  if (k.startsWith('mdc1.') && invite === null) {
+// spec: brief/client-app.md#вход-в-клиентское-приложение — the `mdc1.` line of the server: the address, the instance
+//       key to pin and a one-time code; the device makes its key and registers with the code. Keys of the WebSocket
+//       API (`mk_`) no longer sign in: every way ends with a device on /connect/ws.
+handle('account:signIn', (line: unknown): SignInResult => {
+  if (typeof line !== 'string' || line.length > MAX_LINE) {
     return { ok: false, error: 'code' };
   }
-  if (invite === null && !validKey(k)) {
-    return { ok: false, error: 'key' };
+  const invite = parseInvite(line);
+  if (invite === null) {
+    return { ok: false, error: 'code' };
   }
-  const address = invite?.server ?? server.trim();
-  let url: string;
   try {
-    url = entranceUrl(address);
+    entranceUrl(invite.server);
   } catch (e) {
     return { ok: false, error: urlError(e) };
   }
-  if (invite !== null) {
-    // the code is spent on the first connection: without a place to keep the device key it would be lost with it
-    if (!keystore.canSave()) {
-      return { ok: false, error: 'unsafe' };
-    }
-    account = { server: address, key: generateKey().privatePem, serverKey: invite.serverKey };
-    remembered = false;
-    connect(account, url, invite.code);
-    return { ok: true, remembered: false, server: address };
+  // the code is spent on the first connection: without a place to keep the device key it would be lost with it
+  if (!keystore.canSave()) {
+    return { ok: false, error: 'unsafe' };
   }
-  const mine: Account = { server: address, key: k };
-  account = mine;
-  connect(mine, url);
-  const saved = await onDisk(() => keystore.save(address, k)).catch(() => false);
-  // refused while saving: the account is already forgotten (and the file cleared after this save)
-  if (account === mine) {
-    remembered = saved;
-  }
-  return { ok: true, remembered: account === mine && saved, server: address };
-}, { ok: false, error: 'address' });
+  links.closeAll();
+  account = { server: invite.server, key: generateKey().privatePem, serverKey: invite.serverKey };
+  enroll = invite.code;
+  remembered = false;
+  return { ok: true, remembered: false, server: invite.server };
+}, { ok: false, error: 'code' });
 
 handle('account:signOut', async (): Promise<void> => {
-  connection.stop();
+  links.closeAll();
   account = null;
+  enroll = undefined;
   remembered = false;
-  backlog.length = 0;
   await onDisk(() => keystore.clear()).catch(() => undefined);
 }, undefined);
 
-handle('chat:send', (text: unknown): boolean => typeof text === 'string' && text.trim() !== '' && text.length <= MAX_TEXT && connection.send({ type: 'message', text }), false);
+handle('link:open', (): number => {
+  const acc = account;
+  if (acc === null) {
+    return 0;
+  }
+  let id = 0;
+  const dial = desktopDial({
+    privatePem: acc.key,
+    serverKey: acc.serverKey,
+    enroll: () => enroll,
+    onReady: (ready) => {
+      links.ready(id, ready.status, ready.policy);
+      if (enroll !== undefined && account === acc) {
+        // the agent let the new device in: its code is spent, its key is kept
+        enroll = undefined;
+        void onDisk(() => keystore.save(acc.server, acc.key, acc.serverKey)).then((saved) => {
+          if (account === acc) {
+            remembered = saved;
+          }
+        }, () => undefined);
+      }
+    },
+  });
+  id = links.open(dial, entranceUrl(acc.server));
+  return id;
+}, 0);
 
-handle('chat:press', (data: unknown, messageId: unknown): boolean =>
-  typeof data === 'string' && typeof messageId === 'string' && data.length <= MAX_DATA && messageId.length <= MAX_DATA
-  && connection.send({ type: 'callback', data, message_id: messageId }), false);
+listen('link:send', (id, text) => {
+  links.send(id, text);
+});
 
-handle('lists:ask', (what: unknown): boolean => (what === 'projects' || what === 'chats') && connection.send({ type: what }), false);
+listen('link:close', (id) => links.close(id));
+
+handle('file:image', (path: unknown) => (account === null ? null : fetchImage(httpBase(account.server), path)), null);
 
 function createWindow(): void {
   window = new BrowserWindow({
@@ -193,6 +162,7 @@ function createWindow(): void {
     minWidth: 720,
     minHeight: 480,
     title: 'Mercurius',
+    backgroundColor: '#070D18',
     webPreferences: {
       preload: join(here, 'preload.cjs'),
       contextIsolation: true,
@@ -203,15 +173,16 @@ function createWindow(): void {
     },
   });
   window.on('closed', () => {
+    links.closeAll();
     window = null;
-    pageReady = false;
   });
-  window.webContents.on('did-start-loading', () => { pageReady = false; });
+  // a reload leaves the links of the old page behind: they go with it
+  window.webContents.on('did-start-loading', () => links.closeAll());
   void window.loadURL(pageUrl);
 }
 
 // Text from the agent never becomes code or navigation: no new windows, no leaving the page, no permissions
-// (plan Б50). A link the person clicks opens in the system browser, and only for http(s).
+// (plan Б50). A link the person confirmed opens in the system browser, and only for http(s).
 app.on('web-contents-created', (_e, contents) => {
   contents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) {
@@ -245,12 +216,10 @@ if (!app.requestSingleInstanceLock()) {
     const saved = await keystore.load();
     if (saved !== null) {
       try {
-        const url = entranceUrl(saved.server);
-        const device = saved.serverKey !== undefined && validServerKey(saved.serverKey) && saved.key.startsWith('-----BEGIN');
-        if (device || (saved.serverKey === undefined && validKey(saved.key))) {
+        entranceUrl(saved.server);
+        if (validServerKey(saved.serverKey) && saved.key.startsWith('-----BEGIN')) {
           account = saved;
           remembered = true;
-          connect(saved, url);
         }
       } catch {
         // a damaged address: the person signs in again

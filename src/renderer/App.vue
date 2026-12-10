@@ -1,138 +1,161 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue';
 import UApp from '@nuxt/ui/components/App.vue';
 import UAlert from '@nuxt/ui/components/Alert.vue';
-import { AppShell, ChatList, ChatView, ProjectList, SignIn, applyFrame, notSent, sent, t } from '@opencck/mercurius-ui';
-import type { Chat, ConnectionState, Line, Project, ServerFrame, View } from '@opencck/mercurius-ui';
+import { AppShell, ProjectList, SignIn, t, useSettings } from '@opencck/mercurius-ui';
+import type { View, ViewKind } from '@opencck/mercurius-ui';
+import { own, personalChat } from '@opencck/mercurius-ui/state';
+import { CAPABILITIES, DESKTOP_CAPABILITIES } from './capabilities.js';
+import ChatPane from './components/ChatPane.vue';
+import ChatsPane from './components/ChatsPane.vue';
+import { bridgeFetch, createImages } from './images.js';
+import { ipcDial } from './ipc-dial.js';
+import { createSession, type Session } from './session.js';
 
-// The desktop client: the shared components of mercurius-ui over the bridge of the main process, which holds the key
-// and the connection (spec: brief/connections.md#клиент-для-рабочего-стола, main repository).
+// The desktop client: the shared shell, settings, protocol client and state of mercurius-ui; the main process holds
+// the key and the socket and passes the texts of JSON-RPC over the bridge.
+// spec: brief/client-app.md#носители-и-возможности (main repository)
+// spec: brief/connections.md#клиент-для-рабочего-стола (main repository)
 const bridge = window.mercurius;
+const settings = useSettings();
+provide(CAPABILITIES, DESKTOP_CAPABILITIES);
 
 const signedIn = ref(false);
 const remembered = ref(true);
+const waiting = ref(false);
 const server = ref('');
-const state = ref<ConnectionState>('idle');
-const view = ref<View>('private');
-const lines = ref<Line[]>([]);
-const typing = ref(false);
-const notice = ref('');
 const signInNotice = ref('');
-const projects = ref<Project[]>([]);
-const chats = ref<Chat[]>([]);
+const section = ref<View>('private');
+const mode = ref<ViewKind>(settings.state.view);
+const opened = ref<string | null>(null);
+const session = shallowRef<Session | null>(null);
 
-let typingTimer: ReturnType<typeof setTimeout> | undefined;
-const off: (() => void)[] = [];
+const images = createImages((chat, file) => session.value!.fileUrl(chat, file), bridgeFetch(path => bridge.image(path)));
+const agent = computed(() => session.value?.agent.value ?? null);
+const personal = computed(() => (agent.value === null || agent.value.member === null ? null : personalChat(agent.value.member.id)));
+const openedChat = computed(() => (opened.value === null ? null : own(agent.value?.chats ?? {}, opened.value) ?? null));
+const projects = computed(() => Object.values(agent.value?.projects ?? {}));
 
-function onFrame(frame: ServerFrame): void {
-  switch (frame.type) {
-    case 'projects':
-      projects.value = frame.items;
-      return;
-    case 'chats':
-      chats.value = frame.items;
-      return;
-    case 'typing':
-      typing.value = true;
-      clearTimeout(typingTimer);
-      typingTimer = setTimeout(() => { typing.value = false; }, 6000);
-      return;
-    case 'answer':
-    case 'error':
-      notice.value = frame.type === 'answer' ? frame.text : frame.message;
-      return;
-    default:
-      typing.value = false;
-      lines.value = applyFrame(lines.value, frame);
+// the member's own chat is known after the hello: it is shown first
+watch(personal, (chat) => {
+  if (chat !== null) {
+    void session.value?.open(chat);
   }
-}
-
-function clearSession(): void {
-  lines.value = [];
-  projects.value = [];
-  chats.value = [];
-  notice.value = '';
-  typing.value = false;
-  clearTimeout(typingTimer);
-}
-
-function onState(next: ConnectionState): void {
-  state.value = next;
-  if (next === 'offline' || next === 'refused' || next === 'idle') {
-    lines.value = notSent(lines.value);
-  }
-  if (next === 'refused') {
-    // the main process has forgotten the key: back to the sign-in form, address kept
-    clearSession();
-    signedIn.value = false;
-    signInNotice.value = t('state.refused');
-  }
-  if (next === 'online') {
-    // a new device is saved once the agent lets it in: ask again whether it was remembered
-    void bridge.account().then((a) => { remembered.value = a.remembered; });
-    void bridge.ask('projects');
-    void bridge.ask('chats');
-  }
-}
-
-onMounted(async () => {
-  off.push(bridge.onFrame(onFrame), bridge.onState(onState));
-  const account = await bridge.account();
-  signedIn.value = account.signedIn;
-  remembered.value = account.remembered;
-  server.value = account.server;
-  onState(account.state);
-  await bridge.ready();
 });
 
-onUnmounted(() => off.forEach(f => f()));
+/** Starts the protocol client over the links the main process dials for its account. */
+function connect(address: string): void {
+  signedIn.value = true;
+  server.value = address;
+  const s = createSession({
+    server: address,
+    dial: ipcDial(bridge, (status, policy) => {
+      waiting.value = status === 'pending';
+      s.usePolicy(policy);
+    }),
+    onState: (next) => {
+      if (next === 'online') {
+        waiting.value = false;
+        // a new device is saved once the agent lets it in: ask again whether it was remembered
+        void bridge.account().then((a) => { remembered.value = a.remembered; });
+      }
+      if (next === 'refused') {
+        // a revoked or refused device: back to the sign-in form
+        end(t('state.refused'));
+      }
+    },
+  });
+  session.value = s;
+  // the main process knows where the agent is: the address here is only what the shell shows
+  s.start(address);
+}
 
-async function signIn(address: string, secret: string): Promise<string | null> {
-  const result = await bridge.signIn(address, secret);
+function end(why = ''): void {
+  session.value?.stop();
+  session.value = null;
+  images.clear();
+  signedIn.value = false;
+  waiting.value = false;
+  opened.value = null;
+  section.value = 'private';
+  signInNotice.value = why;
+}
+
+async function signIn(_address: string, line: string): Promise<string | null> {
+  const result = await bridge.signIn(line);
   if (!result.ok) {
     return result.error;
   }
-  server.value = result.server;
   remembered.value = result.remembered;
   signInNotice.value = '';
-  clearSession();
-  signedIn.value = true;
+  connect(result.server);
   return null;
 }
 
 async function signOut(): Promise<void> {
+  end();
   await bridge.signOut();
-  clearSession();
-  signedIn.value = false;
 }
 
-async function send(text: string): Promise<boolean> {
-  if (!(await bridge.send(text))) {
-    return false;
+function select(next: View): void {
+  section.value = next;
+  opened.value = null;
+  if (next === 'chats') {
+    void session.value?.refreshChats();
+  } else if (next === 'projects') {
+    void session.value?.refreshProjects();
   }
-  lines.value = sent(lines.value, text);
-  return true;
 }
 
-function press(data: string, messageId: string): void {
-  void bridge.press(data, messageId);
+function openChat(chat: string): void {
+  opened.value = chat;
+  void session.value?.open(chat);
 }
 
-function refresh(): void {
-  void bridge.ask('projects');
-  void bridge.ask('chats');
+function setMode(next: ViewKind): void {
+  mode.value = next;
+  // the switch in the header is the choice the device remembers
+  settings.set('view', next);
 }
+
+/** A link of an answer opens in the system browser (the main process allows only http(s)), after a confirmation. */
+function openLink(url: string): void {
+  if (window.confirm(t('openLink') + '\n\n' + url)) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+
+onMounted(async () => {
+  const account = await bridge.account();
+  remembered.value = account.remembered;
+  if (account.signedIn) {
+    connect(account.server);
+  }
+});
+
+onUnmounted(() => session.value?.stop());
 </script>
 
 <template>
   <UApp>
-    <SignIn v-if="!signedIn" :server="server" :notice="signInNotice" :sign-in="signIn" />
-    <AppShell v-else :server="server" :state="state" :view="view" @select="view = $event" @sign-out="signOut">
+    <AppShell v-if="!signedIn || session === null || agent === null" :signed-in="false">
+      <SignIn :with-address="false" :notice="signInNotice" :sign-in="signIn" />
+    </AppShell>
+    <AppShell v-else :server="server" :state="agent.connection" :view="section" :mode="mode" @select="select" @sign-out="signOut" @update:mode="setMode">
       <UAlert v-if="!remembered" color="warning" variant="subtle" :description="t('notRemembered')" class="m-3" />
-      <UAlert v-if="notice !== ''" color="neutral" variant="subtle" :description="notice" close class="m-3" @update:open="notice = ''" />
-      <ChatView v-if="view === 'private'" :lines="lines" :typing="typing" :online="state === 'online'" :submit="send" @press="press" />
-      <ChatList v-else-if="view === 'chats'" :chats="chats" @refresh="refresh" />
-      <ProjectList v-else :projects="projects" @refresh="refresh" />
+      <UAlert v-if="waiting" color="warning" variant="subtle" :description="t('waiting')" class="m-3" />
+      <UAlert v-if="session.error.value !== ''" color="neutral" variant="subtle" :description="session.error.value" close class="m-3" @update:open="session.error.value = ''" />
+      <template v-if="!waiting">
+        <template v-if="section === 'private'">
+          <ChatPane v-if="personal !== null" :session="session" :chat="personal" :title="t('privateChat')" can-write buttons :images="images" :open-link="openLink" :download="null" />
+          <p v-else class="p-4 text-sm text-muted">{{ t('state.' + agent.connection) }}</p>
+        </template>
+        <template v-else-if="section === 'chats'">
+          <ChatPane v-if="opened !== null" :session="session" :chat="opened" :title="openedChat?.title ?? ''" :can-write="openedChat?.canWrite ?? false" :buttons="false" :images="images" :open-link="openLink" :download="null" @back="opened = null" />
+          <ChatsPane v-else :agent="agent" @open="openChat" @refresh="session.refreshChats()" />
+        </template>
+        <ProjectList v-else :projects="projects" @refresh="session.refreshProjects()" />
+      </template>
     </AppShell>
   </UApp>
 </template>

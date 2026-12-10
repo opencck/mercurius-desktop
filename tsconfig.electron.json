@@ -1,17 +1,17 @@
 {
   "compilerOptions": {
     "target": "ES2023",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
     "lib": ["ES2023"],
     "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
+    "isolatedModules": true,
     "skipLibCheck": true,
-    "rootDir": ".",
-    "outDir": "dist-electron"
+    "noEmit": true
   },
-  "include": ["electron/**/*.ts", "electron/**/*.cts", "src/shared/**/*.ts"]
+  "include": ["electron/**/*.ts", "electron/**/*.cts", "src/shared/**/*.ts", "vite.main.config.ts"]
 }

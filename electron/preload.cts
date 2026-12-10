@@ -1,26 +1,21 @@
 // The only door between the page and the main process: a few calls with plain arguments (contextIsolation, sandbox).
+// The texts of the links are passed as they are; the main process checks them again.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { Bridge, ConnectionState } from '../src/shared/bridge.js';
-import type { ServerFrame } from '../src/shared/frames.js';
+import type { Bridge, LinkEvent } from '../src/shared/bridge.js';
 
 const bridge: Bridge = {
-  ready: () => ipcRenderer.invoke('page:ready'),
   account: () => ipcRenderer.invoke('account:get'),
-  signIn: (server, key) => ipcRenderer.invoke('account:signIn', String(server), String(key)),
+  signIn: (line) => ipcRenderer.invoke('account:signIn', String(line)),
   signOut: () => ipcRenderer.invoke('account:signOut'),
-  send: (text) => ipcRenderer.invoke('chat:send', String(text)),
-  press: (data, messageId) => ipcRenderer.invoke('chat:press', String(data), String(messageId)),
-  ask: (what) => ipcRenderer.invoke('lists:ask', what === 'chats' ? 'chats' : 'projects'),
-  onState: (fn) => {
-    const h = (_e: IpcRendererEvent, state: ConnectionState, detail?: string) => fn(state, detail);
-    ipcRenderer.on('state', h);
-    return () => { ipcRenderer.removeListener('state', h); };
+  openLink: () => ipcRenderer.invoke('link:open'),
+  send: (id, text) => { ipcRenderer.send('link:send', Number(id), String(text)); },
+  closeLink: (id) => { ipcRenderer.send('link:close', Number(id)); },
+  onLink: (fn) => {
+    const h = (_e: IpcRendererEvent, event: LinkEvent) => fn(event);
+    ipcRenderer.on('link', h);
+    return () => { ipcRenderer.removeListener('link', h); };
   },
-  onFrame: (fn) => {
-    const h = (_e: IpcRendererEvent, frame: ServerFrame) => fn(frame);
-    ipcRenderer.on('frame', h);
-    return () => { ipcRenderer.removeListener('frame', h); };
-  },
+  image: (path) => ipcRenderer.invoke('file:image', String(path)),
 };
 
 contextBridge.exposeInMainWorld('mercurius', bridge);

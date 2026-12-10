@@ -14,5 +14,5 @@
     "jsx": "preserve",
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "electron/**/*.ts", "test/**/*.ts", "vite.config.ts", "build/**/*.ts", "auto-imports.d.ts", "components.d.ts"]
+  "include": ["src/**/*.ts", "src/**/*.vue", "electron/**/*.ts", "test/**/*.ts", "vite.config.ts", "vite.main.config.ts", "build/**/*.ts", "auto-imports.d.ts", "components.d.ts"]
 }

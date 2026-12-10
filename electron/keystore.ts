@@ -9,8 +9,12 @@ export interface Cipher {
   decrypt(data: Buffer): string;
 }
 
-/** key — a WebSocket API key (`mk_`), or the private key of the device (PEM) with the pinned fingerprint of the instance key */
-export type Account = { server: string; key: string; serverKey?: string };
+/**
+ * key — the private key of the device (PEM) with the pinned fingerprint of the instance key. An account of an earlier
+ * version with a WebSocket API key (`mk_`, no instance key) reads as none: the client signs in as a device only
+ * (spec: brief/client-app.md#вход-в-клиентское-приложение, main repository).
+ */
+export type Account = { server: string; key: string; serverKey: string };
 
 export class Keystore {
   constructor(private readonly file: string, private readonly cipher: Cipher) {}
@@ -27,25 +31,21 @@ export class Keystore {
         return null;
       }
       const { server, key, serverKey } = v as Record<string, unknown>;
-      if (typeof server !== 'string' || typeof key !== 'string' || !this.cipher.available()) {
+      if (typeof server !== 'string' || typeof key !== 'string' || typeof serverKey !== 'string' || !this.cipher.available()) {
         return null;
       }
-      const account: Account = { server, key: this.cipher.decrypt(Buffer.from(key, 'base64')) };
-      if (typeof serverKey === 'string') {
-        account.serverKey = serverKey;
-      }
-      return account;
+      return { server, key: this.cipher.decrypt(Buffer.from(key, 'base64')), serverKey };
     } catch {
       return null;
     }
   }
 
   /** Writes the account; false — the system cannot encrypt, nothing was written. */
-  async save(server: string, key: string, serverKey?: string): Promise<boolean> {
+  async save(server: string, key: string, serverKey: string): Promise<boolean> {
     if (!this.cipher.available()) {
       return false;
     }
-    const body = JSON.stringify({ server, key: this.cipher.encrypt(key).toString('base64'), ...(serverKey === undefined ? {} : { serverKey }) });
+    const body = JSON.stringify({ server, key: this.cipher.encrypt(key).toString('base64'), serverKey });
     const tmp = this.file + '.tmp';
     await writeFile(tmp, body, { mode: 0o600 });
     await rename(tmp, this.file);
