@@ -25,9 +25,9 @@ export class LinkHub {
     const id = ++this.next;
     let gone = false;
     const link = dial(url, '', {
-      open: () => {
+      open: (status) => {
         if (!gone) {
-          this.emit({ id, kind: 'open' });
+          this.emit(status === undefined ? { id, kind: 'open' } : { id, kind: 'open', status: status.slice(0, 32) });
         }
       },
       message: (text) => {
@@ -49,10 +49,10 @@ export class LinkHub {
     return id;
   }
 
-  /** Tells the page the link was let in (status, the ping of the server). */
-  ready(id: number, status: string, policy: LinkPolicy): void {
+  /** Tells the page the ping of the server for a link it let in. */
+  ready(id: number, policy: LinkPolicy): void {
     if (this.links.has(id)) {
-      this.emit({ id, kind: 'ready', status, policy: { ping: policy.ping, pong: policy.pong } });
+      this.emit({ id, kind: 'ready', policy: { ping: policy.ping, pong: policy.pong } });
     }
   }
 

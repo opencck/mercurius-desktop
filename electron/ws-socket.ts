@@ -45,30 +45,20 @@ export function wsOpener(make: MakeSocket = makeWs): WsOpener {
       const ws = make(url, subprotocol);
       socket = ws;
       let closed = false;
-      // ws hands over every message of one network read in one go; the handshake of the core finishes its steps
-      // between messages, so each event is delivered on its own turn of the loop, in order
-      let chain: Promise<void> = Promise.resolve();
-      const later = (fn: () => void): void => {
-        chain = chain.then(() => new Promise<void>((done) => setImmediate(() => {
-          fn();
-          done();
-        })));
-      };
       const close = (): void => {
         stop();
         if (!closed) {
           closed = true;
-          later(() => handlers.closed());
+          handlers.closed();
         }
       };
-      ws.on('open', () => later(() => handlers.open(ws.protocol)));
+      ws.on('open', () => handlers.open(ws.protocol));
       ws.on('message', (data, binary) => {
         alive();
         if (binary) {
-          later(() => handlers.binary());
+          handlers.binary();
         } else {
-          const text = textOf(data);
-          later(() => handlers.text(text));
+          handlers.text(textOf(data));
         }
       });
       ws.on('pong', alive);

@@ -10,9 +10,9 @@ export type LinkPolicy = { ping: number; pong: number };
 
 /** What happens on a link, with its number. */
 export type LinkEvent =
-  | { id: number; kind: 'open' }
+  | { id: number; kind: 'open'; status?: string }
   | { id: number; kind: 'message'; text: string }
-  | { id: number; kind: 'ready'; status: string; policy: LinkPolicy }
+  | { id: number; kind: 'ready'; policy: LinkPolicy }
   | { id: number; kind: 'closed'; refused: number | null };
 
 /** The bytes of a picture of a chat, fetched by the main process with a ticket; null — not a picture to show. */

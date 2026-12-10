@@ -18,15 +18,15 @@ describe('the links of the page', () => {
     const hub = new LinkHub(e => got.push(e));
     const f = fakeDial();
     const id = hub.open(f.dial, 'wss://a/connect/ws');
-    f.links[0]!.events.open();
+    f.links[0]!.events.open('active');
     f.links[0]!.events.message('{"jsonrpc":"2.0"}');
-    hub.ready(id, 'active', { ping: 25, pong: 10 });
+    hub.ready(id, { ping: 25, pong: 10 });
     expect(hub.send(id, '{"jsonrpc":"2.0","id":1,"method":"app.hello"}')).toBe(true);
     expect(f.links[0]!.sent).toEqual(['{"jsonrpc":"2.0","id":1,"method":"app.hello"}']);
     expect(got).toEqual([
-      { id, kind: 'open' },
+      { id, kind: 'open', status: 'active' },
       { id, kind: 'message', text: '{"jsonrpc":"2.0"}' },
-      { id, kind: 'ready', status: 'active', policy: { ping: 25, pong: 10 } },
+      { id, kind: 'ready', policy: { ping: 25, pong: 10 } },
     ]);
   });
 

@@ -18,7 +18,7 @@ import { createSession, type Session } from './session.js';
 // spec: brief/connections.md#клиент-для-рабочего-стола (main repository)
 const bridge = window.mercurius;
 const settings = useSettings();
-provide(CAPABILITIES, DESKTOP_CAPABILITIES);
+provide(CAPABILITIES, ref(DESKTOP_CAPABILITIES));
 
 const signedIn = ref(false);
 const remembered = ref(true);
@@ -35,6 +35,8 @@ const agent = computed(() => session.value?.agent.value ?? null);
 const personal = computed(() => (agent.value === null || agent.value.member === null ? null : personalChat(agent.value.member.id)));
 const openedChat = computed(() => (opened.value === null ? null : own(agent.value?.chats ?? {}, opened.value) ?? null));
 const projects = computed(() => Object.values(agent.value?.projects ?? {}));
+// the shell's badge has no word for a device waiting for the owner (the alert below says it): shown as connecting
+const shellState = computed(() => (agent.value === null || agent.value.connection === 'pending' ? 'connecting' : agent.value.connection));
 
 // the member's own chat is known after the hello: it is shown first
 watch(personal, (chat) => {
@@ -49,13 +51,11 @@ function connect(address: string): void {
   server.value = address;
   const s = createSession({
     server: address,
-    dial: ipcDial(bridge, (status, policy) => {
-      waiting.value = status === 'pending';
-      s.usePolicy(policy);
-    }),
+    dial: ipcDial(bridge, (policy) => s.usePolicy(policy)),
     onState: (next) => {
+      // a device that waits for the owner's card: the agent closes the link on the decision, the next one is served
+      waiting.value = next === 'pending';
       if (next === 'online') {
-        waiting.value = false;
         // a new device is saved once the agent lets it in: ask again whether it was remembered
         void bridge.account().then((a) => { remembered.value = a.remembered; });
       }
@@ -141,7 +141,7 @@ onUnmounted(() => session.value?.stop());
     <AppShell v-if="!signedIn || session === null || agent === null" :signed-in="false">
       <SignIn :with-address="false" :notice="signInNotice" :sign-in="signIn" />
     </AppShell>
-    <AppShell v-else :server="server" :state="agent.connection" :view="section" :mode="mode" @select="select" @sign-out="signOut" @update:mode="setMode">
+    <AppShell v-else :server="server" :state="shellState" :view="section" :mode="mode" @select="select" @sign-out="signOut" @update:mode="setMode">
       <UAlert v-if="!remembered" color="warning" variant="subtle" :description="t('notRemembered')" class="m-3" />
       <UAlert v-if="waiting" color="warning" variant="subtle" :description="t('waiting')" class="m-3" />
       <UAlert v-if="session.error.value !== ''" color="neutral" variant="subtle" :description="session.error.value" close class="m-3" @update:open="session.error.value = ''" />

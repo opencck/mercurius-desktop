@@ -4,7 +4,7 @@
 // ref: clients/connect/device/key.go@00aa3a6:L135-L175 (FingerprintOf) — the same key and DER signatures as mercurius-connect
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
 import { arch, hostname, userInfo } from 'node:os';
-import type { DeviceIdentity, DeviceInfo, Dial, Ready } from '@opencck/mercurius-ui/protocol';
+import type { DeviceIdentity, DeviceInfo } from '@opencck/mercurius-ui/protocol';
 
 export const CLIENT = 'mercurius-desktop/0.2.0';
 
@@ -51,32 +51,3 @@ export function machineInfo(host?: string): DeviceInfo {
   };
 }
 
-/**
- * A device that waits for the owner's card is not served: a call would make the agent close the link, and the client
- * would dial again. So a pending link is held without opening it to the protocol; the agent closes it when the owner
- * decides, and the next dial is let in.
- * spec: brief/client-app.md#вход-в-клиентское-приложение (main repository)
- */
-export function heldWhilePending(onReady: (ready: Ready) => void, make: (onReady: (ready: Ready) => void) => Dial): Dial {
-  let pending = false;
-  const dial = make((ready) => {
-    pending = ready.status === 'pending';
-    onReady(ready);
-  });
-  return (url, key, events) => {
-    pending = false;
-    return dial(url, key, {
-      open: () => {
-        if (!pending) {
-          events.open();
-        }
-      },
-      message: (text) => {
-        if (!pending) {
-          events.message(text);
-        }
-      },
-      closed: (refused) => events.closed(refused),
-    });
-  };
-}

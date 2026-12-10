@@ -12,13 +12,13 @@ const HELLO = {
 };
 
 /** An agent on the other end of a dial: answers calls by method, refuses the rest with -32601. */
-function fakeAgent(handlers: Record<string, Handler>) {
+function fakeAgent(handlers: Record<string, Handler>, status?: string) {
   const calls: Call[] = [];
   let events: LinkEvents | null = null;
   let up = true;
   const dial: Dial = (_url, _key, ev) => {
     events = ev;
-    queueMicrotask(() => ev.open());
+    queueMicrotask(() => ev.open(status));
     return {
       send(text) {
         if (!up) {
@@ -179,6 +179,20 @@ describe('the session of a carrier', () => {
 
     await session.stopRun('app:1');
     expect(session.error.value).toBe('not yours');
+    session.stop();
+  });
+
+  it('says nothing to the agent while the device waits for the owner', async () => {
+    const states: string[] = [];
+    const agent = fakeAgent({ 'app.hello': () => HELLO }, 'pending');
+    const session = createSession({ dial: agent.dial, server: 'https://a.example', onState: (s) => states.push(s) });
+    session.start('wss://a.example/connect/ws');
+    await session.open(personalChat(5));
+    expect(session.send(personalChat(5), 'hi')).toBe(true);
+    await settle();
+    expect(states).toEqual(['connecting', 'pending']);
+    expect(session.agent.value.connection).toBe('pending');
+    expect(agent.calls).toEqual([]);
     session.stop();
   });
 

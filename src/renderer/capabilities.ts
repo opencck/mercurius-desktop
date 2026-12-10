@@ -1,6 +1,6 @@
 // What this carrier can do. The code asks a capability, never the carrier.
 // spec: brief/client-app.md#носители-и-возможности (main repository)
-import type { InjectionKey } from 'vue';
+import type { InjectionKey, Ref } from 'vue';
 
 export type Capability = 'telegramInitData' | 'telegramOidc' | 'install' | 'systemNotifications' | 'tray' | 'autostart'
   | 'globalShortcut' | 'saveDialog' | 'encryptedStore' | 'multiAgent' | 'machineAccess';
@@ -12,7 +12,8 @@ export const NO_CAPABILITIES: Capabilities = {
   globalShortcut: false, saveDialog: false, encryptedStore: false, multiAgent: false, machineAccess: false,
 };
 
-export const CAPABILITIES: InjectionKey<Capabilities> = Symbol('capabilities');
+/** what the carrier can do now; the web learns part of it from the agent after start */
+export const CAPABILITIES: InjectionKey<Readonly<Ref<Capabilities>>> = Symbol('capabilities');
 
 /**
  * The desktop client as it is now: no tray, system notifications, save dialog, encrypted history, several agents or

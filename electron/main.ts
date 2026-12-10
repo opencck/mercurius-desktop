@@ -131,7 +131,7 @@ handle('link:open', (): number => {
     serverKey: acc.serverKey,
     enroll: () => enroll,
     onReady: (ready) => {
-      links.ready(id, ready.status, ready.policy);
+      links.ready(id, ready.policy);
       if (enroll !== undefined && account === acc) {
         // the agent let the new device in: its code is spent, its key is kept
         enroll = undefined;

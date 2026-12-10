@@ -131,14 +131,16 @@ describe('desktopDial', () => {
     link.close();
   });
 
-  it('holds a pending device without opening it to the protocol', async () => {
-    const url = await agent((ws) => { setTimeout(() => ws.close(), 100); }, { status: 'pending', first: [JSON.stringify({ jsonrpc: '2.0', method: 'chats.changed', params: {} })] });
+  it('opens the link of a pending device with its status', async () => {
+    const url = await agent((ws) => { setTimeout(() => ws.close(), 100); }, { status: 'pending' });
     const r = recorder();
+    const statuses: (string | undefined)[] = [];
     const ready: Ready[] = [];
-    dial({ ready })(url, '', r.events);
+    dial({ ready })(url, '', { ...r.events, open: (s) => statuses.push(s) });
     await r.closed;
     expect(ready.map(x => x.status)).toEqual(['pending']);
-    expect(r.seen).toEqual({ open: 0, messages: [], closed: [undefined] });
+    expect(statuses).toEqual(['pending']);
+    expect(r.seen.closed).toEqual([undefined]);
   });
 
   it('closes a link whose server stops answering the ping of its policy', async () => {

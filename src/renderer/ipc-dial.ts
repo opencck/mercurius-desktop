@@ -4,8 +4,8 @@
 import { MAX_TEXT, REFUSED, utf8Length, type Dial } from '@opencck/mercurius-ui/protocol';
 import type { Bridge, LinkEvent, LinkPolicy } from '../shared/bridge.js';
 
-/** @param onReady the agent let the device in: its status ("pending" — waits for the owner) and the ping of the link */
-export function ipcDial(bridge: Pick<Bridge, 'openLink' | 'send' | 'closeLink' | 'onLink'>, onReady: (status: string, policy: LinkPolicy) => void): Dial {
+/** @param onReady the agent let the device in: the ping of the link */
+export function ipcDial(bridge: Pick<Bridge, 'openLink' | 'send' | 'closeLink' | 'onLink'>, onReady: (policy: LinkPolicy) => void): Dial {
   return (_url, _key, events) => {
     let id = 0;
     let done = false;
@@ -31,13 +31,14 @@ export function ipcDial(bridge: Pick<Bridge, 'openLink' | 'send' | 'closeLink' |
       }
       switch (e.kind) {
         case 'open':
-          events.open();
+          // "pending": the device waits for the owner's card; the protocol client stays quiet
+          events.open(e.status);
           return;
         case 'message':
           events.message(e.text);
           return;
         case 'ready':
-          onReady(e.status, e.policy);
+          onReady(e.policy);
           return;
         case 'closed':
           finish(e.refused ?? undefined);
