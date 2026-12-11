@@ -2,10 +2,10 @@
 import { computed, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue';
 import UApp from '@nuxt/ui/components/App.vue';
 import UAlert from '@nuxt/ui/components/Alert.vue';
-import { AppShell, ProjectList, SignIn, t, useSettings } from '@opencck/mercurius-ui';
+import { AppShell, CAPABILITIES, LinkConfirm, ProjectList, SignIn, t, useLinkConfirm, useSettings } from '@opencck/mercurius-ui';
 import type { View, ViewKind } from '@opencck/mercurius-ui';
 import { own, personalChat } from '@opencck/mercurius-ui/state';
-import { CAPABILITIES, DESKTOP_CAPABILITIES } from './capabilities.js';
+import { DESKTOP_CAPABILITIES } from './capabilities.js';
 import ChatPane from './components/ChatPane.vue';
 import ChatsPane from './components/ChatsPane.vue';
 import { bridgeFetch, createImages } from './images.js';
@@ -118,12 +118,12 @@ function setMode(next: ViewKind): void {
   settings.set('view', next);
 }
 
-/** A link of an answer opens in the system browser (the main process allows only http(s)), after a confirmation. */
-function openLink(url: string): void {
-  if (window.confirm(t('openLink') + '\n\n' + url)) {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
-}
+/**
+ * A link of an answer opens in the system browser (the main process allows only http(s)), after the person agreed in
+ * the dialog of the shared library.
+ */
+const links = useLinkConfirm((url) => window.open(url, '_blank', 'noopener,noreferrer'));
+const openLink = (url: string): void => links.ask(url);
 
 onMounted(async () => {
   const account = await bridge.account();
@@ -138,6 +138,7 @@ onUnmounted(() => session.value?.stop());
 
 <template>
   <UApp>
+    <LinkConfirm :links="links" :question="t('openLink')" />
     <AppShell v-if="!signedIn || session === null || agent === null" :signed-in="false">
       <SignIn :with-address="false" :notice="signInNotice" :sign-in="signIn" />
     </AppShell>
