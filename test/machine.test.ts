@@ -35,7 +35,7 @@ describe('the policy of the built-in machine client', () => {
     expect(changed(now, { op: 'addNetwork', entry: 'evil host:22' }, null)).toBeNull();
     expect(changed(now, { op: 'addNetwork', entry: '10.0.0.0/8:*' }, null)?.policy.network).toEqual(['10.0.0.0/8:*']);
     expect(changed(now, { op: 'shells', shells: ['cmd', 'rm -rf'] }, null)?.policy.shells).toEqual(['cmd']);
-    expect(changed(now, { op: 'projectFolder', project: '7', name: 'Game' }, 'C:/game')).toMatchObject({ policy: { projects: { 7: 'C:/game' } }, what: 'project Game: C:/game' });
+    expect(changed(now, { op: 'projectFolder', project: '7', name: 'Game' }, 'C:/game')).toMatchObject({ policy: { projects: { 7: 'C:/game' } }, what: 'project #7 (Game): C:/game' });
     expect(changed(now, { op: 'projectFolder', project: '../x', name: 'x' }, 'C:/game')).toBeNull();
     expect(changed(now, { op: 'workDir' }, 'D:/w')?.dir).toBe('D:/w');
     expect(changed({ ...now, policy: { ...empty, projects: { 7: 'C:/g' } } }, { op: 'unbindProject', project: '7' }, null)?.policy.projects).toEqual({});
@@ -69,17 +69,19 @@ describe('the built-in machine client', () => {
     const home = await mkdtemp(join(tmpdir(), 'mercurius-connect-'));
     const children: ReturnType<typeof fakeChild>[] = [];
     const runs: string[][] = [];
+    const envs: Record<string, string>[] = [];
     const views: MachineView[] = [];
     const timers: (() => void)[] = [];
-    const spawner: Spawner = (_file, args) => {
+    const spawner: Spawner = (_file, args, env) => {
       runs.push(args);
+      envs.push(env);
       const c = fakeChild();
       children.push(c);
       return c.child as never;
     };
-    const m = new Machine({ binary: 'connect', home, spawn: spawner, changed: v => views.push(v), later: (_ms, fn) => { timers.push(fn); return () => undefined; } });
+    const m = new Machine({ binary: 'connect', home, defaultDir: 'C:/Users/me', spawn: spawner, changed: v => views.push(v), later: (_ms, fn) => { timers.push(fn); return () => undefined; } });
     await m.load();
-    return { m, home, children, runs, views, timers };
+    return { m, home, children, runs, envs, views, timers };
   }
   /** waits until the events written to the fake child were read */
   const until = async (ok: () => boolean) => {
@@ -91,7 +93,9 @@ describe('the built-in machine client', () => {
   it('joins with the code in its own folder and follows the state of the client', async () => {
     const x = await machine();
     await x.m.join('https://a.example', 'SHA256:' + 'a'.repeat(64), 'c0de');
-    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'join', '--yes', '--server', 'https://a.example', '--server-key', 'SHA256:' + 'a'.repeat(64), '--code', 'c0de']);
+    // the code goes in the environment: the command line of a process is readable by other users
+    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'join', '--dir', 'C:/Users/me', '--yes', '--server', 'https://a.example', '--server-key', 'SHA256:' + 'a'.repeat(64)]);
+    expect(x.envs[0]).toEqual({ MERCURIUS_CONNECT_CODE: 'c0de' });
     x.children[0]!.say({ event: 'ready', device: 'm1', name: 'PC', status: 'active', fingerprint: 'SHA256:b' });
     x.children[0]!.say({ event: 'exec', phase: 'start', shell: 'cmd', command: 'dir' });
     await until(() => x.m.view().journal.length === 2);
@@ -105,7 +109,7 @@ describe('the built-in machine client', () => {
     const x = await machine();
     await writeFile(join(x.home, 'device.key'), 'key');
     await x.m.setEnabled(true);
-    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'run']);
+    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me']);
     x.children[0]!.child.emit('exit', 1);
     expect(x.m.view().state).toBe('offline');
     x.timers.shift()!();
@@ -134,6 +138,6 @@ describe('the built-in machine client', () => {
     expect(x.children[0]!.written).toEqual(['reload']);
     await x.m.apply({ ...empty, files: ['C:/work'] }, true, null);
     expect(x.children[0]!.written).toContain('quit');
-    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--screen']);
+    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen']);
   });
 });

@@ -18,7 +18,7 @@ const BACKOFF = [1000, 2000, 5000, 15000, 30000, 60000];
 /** how long a soft stop may take before the child is ended */
 const STOP_WAIT = 5000;
 
-export type Spawner = (file: string, args: string[]) => ChildProcessWithoutNullStreams;
+export type Spawner = (file: string, args: string[], env: Record<string, string>) => ChildProcessWithoutNullStreams;
 
 /** What the main process keeps of the machine besides the policy (the folder of the client has the key). */
 export type MachineSettings = { enabled: boolean; screen: boolean; dir: string | null };
@@ -109,6 +109,8 @@ export interface MachineHost {
   binary: string | null;
   /** the folder of the key, the policy and the journal of the built-in client */
   home: string;
+  /** the folder of work until the person chooses another */
+  defaultDir: string;
   spawn: Spawner;
   /** the state changed: the window and the tray follow */
   changed(view: MachineView): void;
@@ -172,7 +174,7 @@ export class Machine {
       paused: this.paused,
       screen: this.settings.screen,
       screenActive: this.screenActive,
-      dir: this.settings.dir,
+      dir: this.settings.dir ?? this.host.defaultDir,
       device: this.device,
       policy: this.policy,
       journal: this.journal.slice(-100),
@@ -183,23 +185,33 @@ export class Machine {
     this.host.changed(this.view());
   }
 
-  private async saveSettings(): Promise<void> {
-    await mkdir(this.host.home, { recursive: true, mode: 0o700 });
-    await writeFile(this.settingsFile() + '.tmp', JSON.stringify(this.settings), { mode: 0o600 });
-    await rename(this.settingsFile() + '.tmp', this.settingsFile());
+  /** writes of the files of the client one after another: they share a temporary name */
+  private disk: Promise<unknown> = Promise.resolve();
+  private onDisk(fn: () => Promise<void>): Promise<void> {
+    const run = this.disk.then(fn, fn);
+    this.disk = run.catch(() => undefined);
+    return run;
+  }
+
+  private saveSettings(): Promise<void> {
+    return this.onDisk(async () => {
+      await mkdir(this.host.home, { recursive: true, mode: 0o700 });
+      await writeFile(this.settingsFile() + '.tmp', JSON.stringify(this.settings), { mode: 0o600 });
+      await rename(this.settingsFile() + '.tmp', this.settingsFile());
+    });
   }
 
   /** The arguments of the client: its own folder, events for this program, the folder of work, the screen. */
   private args(command: 'join' | 'run', extra: string[]): string[] {
     return [
       '--home', this.host.home, '--events', command,
-      ...(this.settings.dir === null ? [] : ['--dir', this.settings.dir]),
+      '--dir', this.settings.dir ?? this.host.defaultDir,
       ...(this.settings.screen ? ['--screen'] : []),
       ...extra,
     ];
   }
 
-  private start(command: 'join' | 'run', extra: string[] = []): void {
+  private start(command: 'join' | 'run', extra: string[] = [], env: Record<string, string> = {}): void {
     if (this.host.binary === null || this.child !== null) {
       return;
     }
@@ -207,7 +219,7 @@ export class Machine {
     this.cancelRestart = null;
     this.ended = false;
     this.state = 'connecting';
-    const child = this.host.spawn(this.host.binary, this.args(command, extra));
+    const child = this.host.spawn(this.host.binary, this.args(command, extra), env);
     this.child = child;
     let buffer = '';
     child.stdout.setEncoding('utf8');
@@ -307,7 +319,7 @@ export class Machine {
     this.settings = { ...this.settings, enabled: true };
     await this.saveSettings();
     this.failures = 0;
-    this.start('join', ['--yes', '--server', server, '--server-key', serverKey, '--code', code]);
+    this.start('join', ['--yes', '--server', server, '--server-key', serverKey], { MERCURIUS_CONNECT_CODE: code });
   }
 
   /** Starts the client when it was on before (at the start of the app). */
@@ -366,7 +378,7 @@ export class Machine {
   /** Forgets this computer: the client stops and its key and policy go (the agent keeps it until it is revoked there). */
   async forget(): Promise<void> {
     await this.stop(false);
-    await rm(this.host.home, { recursive: true, force: true });
+    await this.onDisk(() => rm(this.host.home, { recursive: true, force: true }));
     this.settings = { ...DEFAULT_MACHINE };
     this.policy = policyOf({});
     this.device = null;
@@ -390,9 +402,11 @@ export class Machine {
     const restart = screen !== this.settings.screen || dir !== this.settings.dir;
     this.policy = policy;
     this.settings = { ...this.settings, screen, dir };
-    await mkdir(this.host.home, { recursive: true, mode: 0o700 });
-    await writeFile(this.policyPath() + '.tmp', policyFile(policy), { mode: 0o600 });
-    await rename(this.policyPath() + '.tmp', this.policyPath());
+    await this.onDisk(async () => {
+      await mkdir(this.host.home, { recursive: true, mode: 0o700 });
+      await writeFile(this.policyPath() + '.tmp', policyFile(policy), { mode: 0o600 });
+      await rename(this.policyPath() + '.tmp', this.policyPath());
+    });
     await this.saveSettings();
     if (this.child !== null) {
       if (restart) {
@@ -436,7 +450,7 @@ export function changed(now: Access, change: MachineChange, folder: string | nul
       return folder === null ? null : { ...now, dir: folder, what: `folder of work: ${folder}` };
     case 'projectFolder':
       return folder === null || !PROJECT.test(change.project) ? null
-        : with_({ projects: { ...p.projects, [change.project]: folder } }, `project ${change.name.slice(0, 80)}: ${folder}`);
+        : with_({ projects: { ...p.projects, [change.project]: folder } }, `project #${change.project} (${change.name.slice(0, 80)}): ${folder}`);
     case 'unbindProject': {
       if (!(change.project in p.projects)) {
         return null;

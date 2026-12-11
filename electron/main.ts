@@ -11,6 +11,7 @@ import {
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readdir, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseInvite, validServerKey } from '@opencck/mercurius-ui/protocol';
@@ -81,8 +82,10 @@ let overlay: BrowserWindow | null = null;
 const machine = new Machine({
   binary: connectBinary,
   home: join(userData, 'connect'),
+  // never the folder the app happened to start in (`/` from Finder, System32 at autostart)
+  defaultDir: homedir(),
   // a visible child: its own window on no system, but it is listed among the processes and stops with the app
-  spawn: (file, args) => spawn(file, args, { stdio: 'pipe', windowsHide: true }),
+  spawn: (file, args, env) => spawn(file, args, { stdio: 'pipe', windowsHide: true, env: { ...process.env, ...env } }),
   changed: (view) => {
     window?.webContents.send('machine', view);
     showOverlay(view.screenActive);
@@ -427,7 +430,7 @@ handle('machine:join', async (server: unknown, serverKey: unknown, code: unknown
   }
   try {
     // only the agent this window is signed in to
-    if (httpBase(server) !== httpBase(account.server)) {
+    if (httpBase(server) !== httpBase(account.server) || serverKey !== account.serverKey) {
       return false;
     }
   } catch {
@@ -435,6 +438,7 @@ handle('machine:join', async (server: unknown, serverKey: unknown, code: unknown
   }
   const p = machine.currentPolicy();
   const allowed = [
+    `${ru() ? 'рабочая папка' : 'folder of work'}: ${machine.view().dir ?? ''}`,
     `shells: ${p.shells.length === 0 ? (ru() ? 'все' : 'all') : p.shells.join(', ')}`,
     `files: ${p.files.length === 0 ? (ru() ? 'домашняя папка' : 'home folder') : p.files.join(', ')}`,
     `network: ${p.network.length === 0 ? (ru() ? 'нет' : 'none') : p.network.join(', ')}`,
@@ -449,8 +453,27 @@ handle('machine:join', async (server: unknown, serverKey: unknown, code: unknown
   }
   return ok;
 }, false);
-handle('machine:enable', (on: unknown) => machine.setEnabled(on === true), undefined);
-listen('machine:pause', (on) => machine.pause(on === true));
+// switching the access off and pausing need no question; switching it on again and resuming do
+handle('machine:enable', async (on: unknown): Promise<void> => {
+  if (on !== true) {
+    return machine.setEnabled(false);
+  }
+  if (await confirm(ru() ? 'Снова дать агенту доступ к этому компьютеру?' : 'Give the agent access to this computer again?', machine.view().dir ?? '')) {
+    await machine.setEnabled(true);
+  }
+}, undefined);
+listen('machine:pause', (on) => {
+  if (on !== false) {
+    machine.pause(true);
+    return;
+  }
+  void confirm(ru() ? 'Продолжить работу агента на этом компьютере?' : 'Let the agent go on working on this computer?', machine.view().dir ?? '')
+    .then((ok) => {
+      if (ok) {
+        machine.pause(false);
+      }
+    });
+});
 listen('machine:screenOff', () => machine.screenOff());
 handle('machine:forget', () => machine.forget(), undefined);
 
@@ -476,7 +499,8 @@ handle('machine:change', async (raw: unknown): Promise<MachineView | null> => {
   if (next === null) {
     return null;
   }
-  if (widens(now.policy, next.policy, now.screen, next.screen) || (next.dir !== now.dir && next.dir !== null) && !(await confirm(ru() ? 'Расширить доступ агента к этому компьютеру?' : 'Give the agent more access to this computer?', next.what))) {
+  const more = widens(now.policy, next.policy, now.screen, next.screen) || next.dir !== now.dir;
+  if (more && !(await confirm(ru() ? 'Расширить доступ агента к этому компьютеру?' : 'Give the agent more access to this computer?', next.what))) {
     return null;
   }
   await machine.apply(next.policy, next.screen, next.dir);
