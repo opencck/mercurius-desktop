@@ -8,6 +8,8 @@ import {
   app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, safeStorage, screen, session, shell, Tray,
   type IpcMainEvent, type IpcMainInvokeEvent,
 } from 'electron';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -21,9 +23,10 @@ import type { Cipher } from './keystore.js';
 import { LinkHub } from './links.js';
 import { loginFetch } from './login.js';
 import { OfflineFiles } from './offline-store.js';
+import { changed, Machine, widens } from './machine.js';
 import { microphoneOnly } from './permissions.js';
 import { isPagePref, loadPrefs, placeOf, savePrefs, type Prefs } from './prefs.js';
-import type { AccountView, AgentsView, DesktopPrefsView, SaveResult, SignInResult } from '../src/shared/bridge.js';
+import type { AccountView, AgentsView, DesktopPrefsView, MachineChange, MachineView, SaveResult, SignInResult } from '../src/shared/bridge.js';
 
 const MAX_LINE = 2_000;
 /** the shortcut of the system that calls the window */
@@ -69,6 +72,76 @@ const cipher: Cipher = {
 const accounts = new Accounts(join(userData, 'agents.json'), join(userData, 'account.json'), cipher);
 const prefsFile = join(userData, 'prefs.json');
 const offlineRoot = join(userData, 'offline');
+
+// --- the access of the agent to this computer: the bundled machine client, its own folder
+// spec: brief/client-app.md#доступ-агента-к-устройству-из-клиента
+const connectName = process.platform === 'win32' ? 'mercurius-connect.exe' : 'mercurius-connect';
+const connectBinary = [join(process.resourcesPath ?? '', 'bin', connectName), join(here, '..', 'resources', 'bin', connectName)].find(p => existsSync(p)) ?? null;
+let overlay: BrowserWindow | null = null;
+const machine = new Machine({
+  binary: connectBinary,
+  home: join(userData, 'connect'),
+  // a visible child: its own window on no system, but it is listed among the processes and stops with the app
+  spawn: (file, args) => spawn(file, args, { stdio: 'pipe', windowsHide: true }),
+  changed: (view) => {
+    window?.webContents.send('machine', view);
+    showOverlay(view.screenActive);
+    updateTray();
+  },
+  later: (ms, fn) => {
+    const t = setTimeout(fn, ms);
+    return () => clearTimeout(t);
+  },
+});
+
+/**
+ * A strip over the screen while the agent uses the mouse and keyboard: the person always sees it (from «что не
+ * сделано» of machines). It takes no clicks; stopping is in the window and the tray.
+ */
+function showOverlay(on: boolean): void {
+  if (!on) {
+    overlay?.close();
+    overlay = null;
+    return;
+  }
+  if (overlay !== null) {
+    return;
+  }
+  const area = screen.getPrimaryDisplay().workArea;
+  overlay = new BrowserWindow({
+    x: area.x + Math.round(area.width / 2) - 210, y: area.y + 8, width: 420, height: 36,
+    frame: false, transparent: true, alwaysOnTop: true, focusable: false, skipTaskbar: true, resizable: false, show: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false },
+  });
+  overlay.setIgnoreMouseEvents(true);
+  overlay.setAlwaysOnTop(true, 'screen-saver');
+  const text = app.getLocale().startsWith('ru') ? 'Агент Mercurius управляет экраном' : 'The Mercurius agent is using the screen';
+  void overlay.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
+    `<body style="margin:0;font:600 14px system-ui;color:#fff;background:#c2410c;border-radius:8px;display:flex;align-items:center;justify-content:center;height:36px">● ${text}</body>`,
+  ));
+  overlay.once('ready-to-show', () => overlay?.showInactive());
+  overlay.on('closed', () => {
+    overlay = null;
+  });
+}
+
+const ru = (): boolean => app.getLocale().startsWith('ru');
+
+/** Asks the person in a dialog of the main process; true — they agreed. */
+async function confirm(message: string, detail: string): Promise<boolean> {
+  const options = {
+    type: 'warning' as const, buttons: ru() ? ['Разрешить', 'Отмена'] : ['Allow', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+    title: 'Mercurius', message, detail,
+  };
+  const r = window === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(window, options);
+  return r.response === 0;
+}
+
+async function pickFolder(): Promise<string | null> {
+  const options = { properties: ['openDirectory' as const, 'createDirectory' as const] };
+  const r = window === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(window, options);
+  return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]!;
+}
 /** one store per agent for the whole run: its writes and its wipe are in one queue, so a wipe is never undone */
 const stores = new Map<string, OfflineFiles>();
 /** The store of an agent; the id is one the main process made (a folder name of a fixed form, never a path). */
@@ -338,6 +411,77 @@ listen('file:show', (id) => {
   }
 });
 
+handle('machine:get', (): MachineView => machine.view(), null as unknown as MachineView);
+handle('machine:platform', () => ({
+  os: process.platform === 'win32' ? 'windows' : process.platform,
+  arch: process.arch === 'x64' ? 'amd64' : process.arch,
+}), { os: '', arch: '' });
+
+// spec: brief/connections.md#регистрация-машины — the person sees the address and the key of the agent and what will be
+//       allowed before the client joins: the code came from the page, the decision is the person's, in this dialog
+handle('machine:join', async (server: unknown, serverKey: unknown, code: unknown): Promise<boolean> => {
+  if (typeof server !== 'string' || typeof serverKey !== 'string' || typeof code !== 'string' || !/^SHA256:[0-9a-f]{64}$/.test(serverKey)
+    || code === '' || code.length > 256 || account === null || connectBinary === null) {
+    return false;
+  }
+  try {
+    // only the agent this window is signed in to
+    if (httpBase(server) !== httpBase(account.server)) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  const p = machine.currentPolicy();
+  const allowed = [
+    `shells: ${p.shells.length === 0 ? (ru() ? 'все' : 'all') : p.shells.join(', ')}`,
+    `files: ${p.files.length === 0 ? (ru() ? 'домашняя папка' : 'home folder') : p.files.join(', ')}`,
+    `network: ${p.network.length === 0 ? (ru() ? 'нет' : 'none') : p.network.join(', ')}`,
+    `screen: ${machine.screenOn() ? 'on' : 'off'}`,
+  ].join('\n');
+  const ok = await confirm(
+    ru() ? 'Дать агенту доступ к этому компьютеру?' : 'Give the agent access to this computer?',
+    `${server}\n${serverKey}\n\n${allowed}`,
+  );
+  if (ok) {
+    await machine.join(server, serverKey, code);
+  }
+  return ok;
+}, false);
+handle('machine:enable', (on: unknown) => machine.setEnabled(on === true), undefined);
+listen('machine:pause', (on) => machine.pause(on === true));
+listen('machine:screenOff', () => machine.screenOff());
+handle('machine:forget', () => machine.forget(), undefined);
+
+// spec: brief/client-app.md#доступ-агента-к-устройству-из-клиента — the page has no method that widens the policy by
+//       itself: every change that gives more is applied only after the dialog of the main process names it exactly
+handle('machine:change', async (raw: unknown): Promise<MachineView | null> => {
+  const change = raw as MachineChange;
+  if (typeof raw !== 'object' || raw === null || typeof (raw as { op?: unknown }).op !== 'string') {
+    return null;
+  }
+  const picks = change.op === 'addFolder' || change.op === 'workDir' || change.op === 'projectFolder';
+  const folder = picks ? await pickFolder() : null;
+  if (picks && folder === null) {
+    return null;
+  }
+  const now = { policy: machine.currentPolicy(), screen: machine.screenOn(), dir: machine.view().dir };
+  let next;
+  try {
+    next = changed(now, change, folder);
+  } catch {
+    return null;
+  }
+  if (next === null) {
+    return null;
+  }
+  if (widens(now.policy, next.policy, now.screen, next.screen) || (next.dir !== now.dir && next.dir !== null) && !(await confirm(ru() ? 'Расширить доступ агента к этому компьютеру?' : 'Give the agent more access to this computer?', next.what))) {
+    return null;
+  }
+  await machine.apply(next.policy, next.screen, next.dir);
+  return machine.view();
+}, null);
+
 // spec: brief/client-app.md#работа-без-сети — the chats of the agent shown now, encrypted by the system
 handle('offline:read', async (): Promise<[string, unknown][]> => (offline === null ? [] : [...(await offline.readAll()).entries()]), []);
 handle('offline:write', (key: unknown, value: unknown) => (offline === null || typeof key !== 'string' ? undefined : offline.write(key, value)), undefined);
@@ -448,9 +592,30 @@ function updateTray(): void {
       },
     })),
     ...(agents.items.length > 0 ? [{ type: 'separator' as const }] : []),
+    ...machineItems(),
     { label: 'Quit', click: () => { quitting = true; app.quit(); } },
   ];
   tray.setContextMenu(Menu.buildFromTemplate(items));
+  const v = machine.view();
+  tray.setToolTip(v.enabled && v.state === 'online' && !v.paused ? (ru() ? 'Mercurius — агент подключён к этому компьютеру' : 'Mercurius — the agent is connected to this computer') : 'Mercurius');
+}
+
+/** The access to this computer in the tray: what is going on, pause, switch it off now. */
+function machineItems(): Electron.MenuItemConstructorOptions[] {
+  const v = machine.view();
+  if (!v.enabled || v.state === 'off') {
+    return [];
+  }
+  const r = ru();
+  const status = v.paused ? (r ? 'Доступ агента: пауза' : 'Agent access: paused')
+    : v.state === 'online' ? (r ? 'Агент подключён к этому компьютеру' : 'The agent is connected to this computer')
+      : (r ? 'Доступ агента: ' : 'Agent access: ') + v.state;
+  return [
+    { label: status, enabled: false },
+    { label: v.paused ? (r ? 'Продолжить' : 'Resume') : (r ? 'Пауза' : 'Pause'), click: () => machine.pause(!v.paused) },
+    { label: r ? 'Отключить доступ сейчас' : 'Switch the access off now', click: () => void machine.setEnabled(false) },
+    { type: 'separator' },
+  ];
 }
 
 function createTray(): void {
@@ -556,6 +721,15 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true;
   });
   app.on('will-quit', () => globalShortcut.unregisterAll());
+  // leaving the app ends the access (it starts again with the app, if it was on)
+  let stopping = false;
+  app.on('before-quit', (event) => {
+    if (!stopping) {
+      stopping = true;
+      event.preventDefault();
+      void machine.stop(true).finally(() => app.quit());
+    }
+  });
   void app.whenReady().then(async () => {
     // spec: brief/client-app.md#голос-в-клиентском-приложении — the microphone, and only it, for the app's own page
     //       (the person still pressed the record button); every other permission and every other page — no
@@ -584,8 +758,10 @@ if (!app.requestSingleInstanceLock()) {
     } catch {
       // a damaged address: the person signs in again
     }
+    await machine.load();
     createTray();
     applyPrefs();
+    machine.resume();
     // started with the system: in the tray, without the window
     const hidden = process.argv.includes(HIDDEN) || (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
     createWindow(!(hidden && tray !== null));

@@ -36,6 +36,41 @@ export type SaveResult = { saved: true; id: number; name: string } | { saved: fa
 /** An answer of an entrance of the sign-in through the bot; status 0 — not asked (refused path or address, no network). */
 export type LoginAnswer = { status: number; body: string };
 
+/** The local policy of the built-in machine client, as its `policy.json` says it. */
+export type MachinePolicy = { shells: string[]; cwd: string[]; files: string[]; network: string[]; projects: Record<string, string> };
+/** An event of the machine client (`--events`): its name, time and plain fields. */
+export type MachineEvent = { event: string; at: string; fields: Record<string, string | number | boolean | null> };
+/** The built-in machine client as the window shows it. */
+export type MachineView = {
+  /** the binary of this system is bundled */
+  available: boolean;
+  /** this computer joined (the client has its key) */
+  joined: boolean;
+  /** the access is on: the client runs while the app runs */
+  enabled: boolean;
+  state: 'off' | 'connecting' | 'online' | 'pending' | 'offline' | 'refused';
+  paused: boolean;
+  /** the agent may see the screen and use the mouse and keyboard */
+  screen: boolean;
+  /** the agent is using the screen now */
+  screenActive: boolean;
+  dir: string | null;
+  device: { name: string; fingerprint: string } | null;
+  policy: MachinePolicy;
+  journal: MachineEvent[];
+};
+/** A change of the access the person asks for in the window; folders are chosen in a dialog of the main process. */
+export type MachineChange =
+  | { op: 'addFolder' }
+  | { op: 'removeFolder'; path: string }
+  | { op: 'shells'; shells: string[] }
+  | { op: 'addNetwork'; entry: string }
+  | { op: 'removeNetwork'; entry: string }
+  | { op: 'screen'; on: boolean }
+  | { op: 'workDir' }
+  | { op: 'projectFolder'; project: string; name: string }
+  | { op: 'unbindProject'; project: string };
+
 export interface Bridge {
   account(): Promise<AccountView>;
   /** signs in with the `mdc1.` line of the server */
@@ -77,6 +112,20 @@ export interface Bridge {
   onOpenChat(fn: (chat: string) => void): () => void;
   saveFile(path: string, name: string): Promise<SaveResult>;
   showSaved(id: number): void;
+
+  // the access of the agent to this computer (the built-in machine client)
+  machine(): Promise<MachineView>;
+  onMachine(fn: (view: MachineView) => void): () => void;
+  /** the system and the processor in the words of the machine client (`windows`, `amd64`) */
+  machinePlatform(): Promise<{ os: string; arch: string }>;
+  /** joins with a code of the agent after the person confirmed it in a dialog of the main process; false — not joined */
+  machineJoin(server: string, serverKey: string, code: string): Promise<boolean>;
+  machineEnable(on: boolean): Promise<void>;
+  machinePause(on: boolean): void;
+  machineScreenOff(): void;
+  machineForget(): Promise<void>;
+  /** a change of the policy; null — refused or cancelled in the dialog */
+  machineChange(change: MachineChange): Promise<MachineView | null>;
 
   // work without the network, encrypted by the system
   offlineRead(): Promise<[string, unknown][]>;

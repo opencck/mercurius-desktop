@@ -1,0 +1,134 @@
+import { EventEmitter } from 'node:events';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { describe, expect, it } from 'vitest';
+import { changed, eventOf, Machine, policyFile, policyOf, widens, type Spawner } from '../electron/machine.js';
+import type { MachineView } from '../src/shared/bridge.js';
+
+const empty = policyOf({});
+
+describe('the policy of the built-in machine client', () => {
+  it('reads only known fields and writes back only what is set', () => {
+    const p = policyOf({ shells: ['bash', 'zsh'], files: ['C:/work'], network: ['db.example:5432', 'bad entry'], projects: { '12': 'C:/game', x: 'D:/' }, extra: 1 });
+    expect(p).toEqual({ shells: ['bash'], cwd: [], files: ['C:/work'], network: ['db.example:5432'], projects: { 12: 'C:/game' } });
+    expect(JSON.parse(policyFile(p))).toEqual({ shells: ['bash'], files: ['C:/work'], network: ['db.example:5432'], projects: { 12: 'C:/game' } });
+    expect(policyFile(empty)).toBe('{}');
+  });
+
+  it('knows a change that gives the agent more', () => {
+    const narrow = { ...empty, shells: ['bash'], files: ['C:/a'] };
+    expect(widens(narrow, { ...narrow, network: ['x:1'] }, false, false)).toBe(true);
+    expect(widens(narrow, { ...narrow, files: [] }, false, false)).toBe(true);
+    expect(widens(narrow, { ...narrow, shells: [] }, false, false)).toBe(true);
+    expect(widens(narrow, { ...narrow, projects: { 1: 'C:/p' } }, false, false)).toBe(true);
+    expect(widens(narrow, narrow, false, true)).toBe(true);
+    expect(widens(narrow, { ...narrow, files: [] , shells: ['bash'] }, false, false)).toBe(true);
+    expect(widens({ ...narrow, network: ['x:1'] }, narrow, true, false)).toBe(false);
+  });
+
+  it('turns the asks of the window into exact changes', () => {
+    const now = { policy: empty, screen: false, dir: null };
+    expect(changed(now, { op: 'addFolder' }, 'C:/work')?.policy.files).toEqual(['C:/work']);
+    expect(changed(now, { op: 'addFolder' }, null)).toBeNull();
+    expect(changed(now, { op: 'addNetwork', entry: 'evil host:22' }, null)).toBeNull();
+    expect(changed(now, { op: 'addNetwork', entry: '10.0.0.0/8:*' }, null)?.policy.network).toEqual(['10.0.0.0/8:*']);
+    expect(changed(now, { op: 'shells', shells: ['cmd', 'rm -rf'] }, null)?.policy.shells).toEqual(['cmd']);
+    expect(changed(now, { op: 'projectFolder', project: '7', name: 'Game' }, 'C:/game')).toMatchObject({ policy: { projects: { 7: 'C:/game' } }, what: 'project Game: C:/game' });
+    expect(changed(now, { op: 'projectFolder', project: '../x', name: 'x' }, 'C:/game')).toBeNull();
+    expect(changed(now, { op: 'workDir' }, 'D:/w')?.dir).toBe('D:/w');
+    expect(changed({ ...now, policy: { ...empty, projects: { 7: 'C:/g' } } }, { op: 'unbindProject', project: '7' }, null)?.policy.projects).toEqual({});
+  });
+
+  it('reads the events of the client and nothing else', () => {
+    expect(eventOf('{"event":"state","at":"2026-12-11T10:00:00Z","state":"online","nested":{"a":1}}'))
+      .toEqual({ event: 'state', at: '2026-12-11T10:00:00Z', fields: { event: 'state', at: '2026-12-11T10:00:00Z', state: 'online' } });
+    expect(eventOf('Connected to the agent.')).toBeNull();
+    expect(eventOf('{"event":"<script>"}')).toBeNull();
+    expect(eventOf('[1,2]')).toBeNull();
+  });
+});
+
+/** a child process that the test drives */
+function fakeChild() {
+  const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(), kill: () => child.emit('exit', null) });
+  const written: string[] = [];
+  child.stdin.on('data', (d: Buffer) => {
+    const line = d.toString().trim();
+    written.push(line);
+    if (line === 'quit') {
+      child.emit('exit', 0);
+    }
+  });
+  return { child, written, say: (e: Record<string, unknown>) => child.stdout.write(JSON.stringify({ at: '2026-12-11T10:00:00Z', ...e }) + '\n') };
+}
+
+describe('the built-in machine client', () => {
+  async function machine() {
+    const home = await mkdtemp(join(tmpdir(), 'mercurius-connect-'));
+    const children: ReturnType<typeof fakeChild>[] = [];
+    const runs: string[][] = [];
+    const views: MachineView[] = [];
+    const timers: (() => void)[] = [];
+    const spawner: Spawner = (_file, args) => {
+      runs.push(args);
+      const c = fakeChild();
+      children.push(c);
+      return c.child as never;
+    };
+    const m = new Machine({ binary: 'connect', home, spawn: spawner, changed: v => views.push(v), later: (_ms, fn) => { timers.push(fn); return () => undefined; } });
+    await m.load();
+    return { m, home, children, runs, views, timers };
+  }
+  const tick = () => new Promise(r => setTimeout(r, 0));
+
+  it('joins with the code in its own folder and follows the state of the client', async () => {
+    const x = await machine();
+    await x.m.join('https://a.example', 'SHA256:' + 'a'.repeat(64), 'c0de');
+    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'join', '--yes', '--server', 'https://a.example', '--server-key', 'SHA256:' + 'a'.repeat(64), '--code', 'c0de']);
+    x.children[0]!.say({ event: 'ready', device: 'm1', name: 'PC', status: 'active', fingerprint: 'SHA256:b' });
+    x.children[0]!.say({ event: 'exec', phase: 'start', shell: 'cmd', command: 'dir' });
+    await tick();
+    const v = x.m.view();
+    expect([v.state, v.enabled, v.device?.name]).toEqual(['online', true, 'PC']);
+    expect(v.journal.map(e => e.event)).toEqual(['ready', 'exec']);
+    expect(JSON.parse(await readFile(join(x.home, 'desktop.json'), 'utf8'))).toMatchObject({ enabled: true });
+  });
+
+  it('starts again after a crash, not after the agent refused it, and stops softly', async () => {
+    const x = await machine();
+    await writeFile(join(x.home, 'device.key'), 'key');
+    await x.m.setEnabled(true);
+    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'run']);
+    x.children[0]!.child.emit('exit', 1);
+    expect(x.m.view().state).toBe('offline');
+    x.timers.shift()!();
+    expect(x.runs).toHaveLength(2);
+    x.children[1]!.say({ event: 'state', state: 'refused', detail: 'revoked' });
+    await tick();
+    x.children[1]!.child.emit('exit', 1);
+    expect(x.m.view()).toMatchObject({ state: 'refused', enabled: false });
+    expect(x.timers).toHaveLength(0);
+
+    await x.m.setEnabled(true);
+    x.children[2]!.say({ event: 'paused', paused: true });
+    await tick();
+    expect(x.m.view().paused).toBe(true);
+    await x.m.setEnabled(false);
+    expect(x.children[2]!.written).toContain('quit');
+    expect(x.m.view().state).toBe('off');
+  });
+
+  it('writes the policy the person chose, reloads it, and restarts for the screen', async () => {
+    const x = await machine();
+    await writeFile(join(x.home, 'device.key'), 'key');
+    await x.m.setEnabled(true);
+    await x.m.apply({ ...empty, files: ['C:/work'] }, false, null);
+    expect(JSON.parse(await readFile(join(x.home, 'policy.json'), 'utf8'))).toEqual({ files: ['C:/work'] });
+    expect(x.children[0]!.written).toEqual(['reload']);
+    await x.m.apply({ ...empty, files: ['C:/work'] }, true, null);
+    expect(x.children[0]!.written).toContain('quit');
+    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--screen']);
+  });
+});

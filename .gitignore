@@ -5,3 +5,4 @@ out/
 auto-imports.d.ts
 components.d.ts
 *.log
+resources/bin/

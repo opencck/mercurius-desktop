@@ -39,4 +39,6 @@ export default defineConfig(
     files: ['eslint.config.js', 'electron/preload.cts'],
     ...tseslint.configs.disableTypeChecked,
   },
+  // build scripts in plain JavaScript: no type information
+  { files: ['build/**/*.mjs'], ...tseslint.configs.disableTypeChecked, languageOptions: { parserOptions: { projectService: false } }, rules: { ...tseslint.configs.disableTypeChecked.rules, 'no-console': 'off' } },
 );

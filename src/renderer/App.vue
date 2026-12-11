@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, provide, ref, shallowRef } from 'vue';
 import UApp from '@nuxt/ui/components/App.vue';
 import UAlert from '@nuxt/ui/components/Alert.vue';
+import UButton from '@nuxt/ui/components/Button.vue';
+import USlideover from '@nuxt/ui/components/Slideover.vue';
 import {
   AgentMenu, AppShell, CAPABILITIES, ChatScreen, ConsoleScreen, LinkConfirm, ManageScreen, SignIn, t, useLinkConfirm, useSettings,
 } from '@opencck/mercurius-ui';
@@ -11,10 +13,11 @@ import type { FileRef } from '@opencck/mercurius-ui/protocol';
 import type { Capabilities } from '@opencck/mercurius-ui/carrier';
 import BotSignIn from './BotSignIn.vue';
 import DesktopSettings from './DesktopSettings.vue';
+import MachinePanel from './MachinePanel.vue';
 import { desktopCapabilities } from './capabilities.js';
 import { bridgeFetch, bridgePut } from './files.js';
 import { ipcDial } from './ipc-dial.js';
-import type { AgentView } from '../shared/bridge.js';
+import type { AgentView, MachineView } from '../shared/bridge.js';
 import { watchNotices } from './notices.js';
 
 // The desktop client: the shared shell, settings, protocol client and state of mercurius-ui; the main process holds
@@ -38,6 +41,10 @@ const agentList = ref<AgentView[]>([]);
 const currentAgent = ref<string | null>(null);
 /** a chat a notification named: the chat view opens it, then forgets it */
 const startChat = ref<string | null>(null);
+/** the access of the agent to this computer: the panel, and its state for the header and the banner */
+const machineOpen = ref(false);
+const machine = ref<MachineView | null>(null);
+const machineOnline = computed(() => machine.value !== null && machine.value.enabled && machine.value.state === 'online' && !machine.value.paused);
 /** the last file saved, to show in its folder */
 const savedFile = ref<{ id: number; name: string } | null>(null);
 
@@ -197,6 +204,10 @@ onMounted(async () => {
     startChat.value = chat;
   }));
   stops.push(bridge.onSelectAgent((id) => void select(id)));
+  machine.value = await bridge.machine();
+  stops.push(bridge.onMachine((v) => {
+    machine.value = v;
+  }));
   await resume();
 });
 
@@ -225,10 +236,20 @@ onUnmounted(() => {
     <AppShell v-else :server="server" :state="shellState" :mode="mode" @sign-out="signOut" @update:mode="setMode">
       <template #agent>
         <AgentMenu :agents="agentList" :current="currentAgent" @select="select" @add="addAgent" @forget="forgetAgent" />
+        <UButton
+          size="sm" variant="ghost" :color="machineOnline ? 'success' : 'neutral'" icon="i-lucide-monitor-smartphone"
+          :aria-label="t('machine.title')" :title="t('machine.title')" data-machine-button @click="machineOpen = true"
+        />
       </template>
       <template #settings>
         <DesktopSettings :bridge="bridge" />
       </template>
+      <USlideover v-model:open="machineOpen" side="right" :title="t('machine.title')" :ui="{ body: 'p-0 sm:p-0' }">
+        <template #body>
+          <MachinePanel :bridge="bridge" :session="session" />
+        </template>
+      </USlideover>
+      <UAlert v-if="machineOnline" color="success" variant="subtle" icon="i-lucide-monitor-smartphone" :description="t('machine.banner')" class="m-3 mb-0" data-machine-banner />
       <UAlert v-if="!remembered" color="warning" variant="subtle" :description="t('notRemembered')" class="m-3" />
       <UAlert v-if="waiting" color="warning" variant="subtle" :description="t('waiting')" class="m-3" />
       <UAlert v-if="session.error.value !== ''" color="neutral" variant="subtle" :description="session.error.value" close class="m-3" @update:open="session.error.value = ''" />

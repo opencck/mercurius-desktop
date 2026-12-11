@@ -1,7 +1,7 @@
 // The only door between the page and the main process: a few calls with plain arguments (contextIsolation, sandbox).
 // The texts of the links are passed as they are; the main process checks everything again.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { Bridge, LinkEvent } from '../src/shared/bridge.js';
+import type { Bridge, LinkEvent, MachineView } from '../src/shared/bridge.js';
 
 const bridge: Bridge = {
   account: () => ipcRenderer.invoke('account:get'),
@@ -50,6 +50,20 @@ const bridge: Bridge = {
   },
   saveFile: (path, name) => ipcRenderer.invoke('file:save', String(path), String(name)),
   showSaved: (id) => { ipcRenderer.send('file:show', Number(id)); },
+
+  machine: () => ipcRenderer.invoke('machine:get'),
+  onMachine: (fn) => {
+    const h = (_e: IpcRendererEvent, view: MachineView) => fn(view);
+    ipcRenderer.on('machine', h);
+    return () => { ipcRenderer.removeListener('machine', h); };
+  },
+  machinePlatform: () => ipcRenderer.invoke('machine:platform'),
+  machineJoin: (server, serverKey, code) => ipcRenderer.invoke('machine:join', String(server), String(serverKey), String(code)),
+  machineEnable: (on) => ipcRenderer.invoke('machine:enable', on === true),
+  machinePause: (on) => { ipcRenderer.send('machine:pause', on === true); },
+  machineScreenOff: () => { ipcRenderer.send('machine:screenOff'); },
+  machineForget: () => ipcRenderer.invoke('machine:forget'),
+  machineChange: (change) => ipcRenderer.invoke('machine:change', JSON.parse(JSON.stringify(change)) as unknown),
 
   offlineRead: () => ipcRenderer.invoke('offline:read'),
   offlineWrite: (key, value) => ipcRenderer.invoke('offline:write', String(key), value),
