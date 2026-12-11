@@ -47,3 +47,48 @@ export async function putUpload(base: string, path: unknown, bytes: unknown, fet
     return false;
   }
 }
+
+/** a file of the agent bigger than this is not saved through the app */
+export const MAX_SAVE = 100 * 1024 * 1024;
+const SAVE_TIMEOUT = 300_000;
+
+/** A file name the system takes: no folders, no characters Windows refuses, not empty. */
+export function safeName(name: unknown): string {
+  const base = (typeof name === 'string' ? name : '').split(/[/\\]/).pop() ?? '';
+  const clean = [...base].map(c => (c.charCodeAt(0) < 32 || '<>:"|?*'.includes(c) ? '_' : c)).join('').replace(/^\.+/, '').trim().slice(0, 180);
+  return clean === '' ? 'file' : clean;
+}
+
+/**
+ * Saves a file of the agent behind its ticket where the person chose in the system dialog. `choose` gets the name to
+ * suggest and gives a path (null — cancelled); `write` writes the bytes there. The page never names a path.
+ * spec: brief/client-app.md#носители-и-возможности (main repository) — files of the agent through the save dialog
+ */
+export async function saveFile(
+  base: string, path: unknown, name: unknown,
+  choose: (suggested: string) => Promise<string | null>,
+  write: (target: string, bytes: Uint8Array) => Promise<void>,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ saved: false; cancelled: boolean } | { saved: true; target: string }> {
+  if (typeof path !== 'string' || !TICKET.test(path)) {
+    return { saved: false, cancelled: false };
+  }
+  const target = await choose(safeName(name));
+  if (target === null) {
+    return { saved: false, cancelled: true };
+  }
+  try {
+    const res = await fetchFn(base + path, { redirect: 'error', signal: AbortSignal.timeout(SAVE_TIMEOUT) });
+    if (!res.ok || Number(res.headers.get('content-length') ?? '0') > MAX_SAVE) {
+      return { saved: false, cancelled: false };
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length > MAX_SAVE) {
+      return { saved: false, cancelled: false };
+    }
+    await write(target, bytes);
+    return { saved: true, target };
+  } catch {
+    return { saved: false, cancelled: false };
+  }
+}

@@ -25,6 +25,24 @@ The device key is kept by the system: Windows DPAPI, macOS Keychain, or the Linu
 encrypt it, the code is not spent: the client refuses it. **Sign out** deletes the key. When the agent owner
 disconnects the device, the client stops and asks you to sign in again.
 
+**Through the bot** — when the agent has Telegram: type the address of the agent, open the link to the bot (or scan
+its QR code with your phone) and pick the number the client shows. If someone sent you such a link, press «No» in the
+bot.
+
+## On this computer
+
+- **Several agents** — each with its own device key; switch in the header or in the tray menu, add one more, or forget
+  the one shown (**Sign out**).
+- **Tray** — the icon stays while the client runs; you can keep it running there when the window closes.
+- **Notifications** — a message, a card waiting for your answer, or the end of the agent's turn while the window is
+  away; a click opens that chat.
+- **Start with the system** (Windows, macOS) in the tray, and **Ctrl+Alt+M** to call the window.
+- **Files of the agent** are saved where you choose in the system dialog; then «Show in folder».
+- **Without the network** the last messages of the chats you opened stay readable, encrypted by the system; what you
+  write waits and goes when the link is back.
+
+These are in the settings menu, under language and theme.
+
 ## What it shows
 
 - **Private chat** — your messages and the agent's answers as they are written, the steps of its work, buttons of its
@@ -46,8 +64,9 @@ only when it is a file of the chat.
 - The Content Security Policy allows only the client's own files: no remote scripts, styles, fonts or connections;
   pictures of a chat are `blob:` addresses made from bytes the main process fetched with a one-time ticket. Icons are
   built in.
-- New windows, navigation away from the page, webviews and browser permissions (camera, microphone, notifications…)
-  are refused. A web link opens in your browser.
+- New windows, navigation away from the page, webviews and browser permissions are refused; the only exception is the
+  microphone, for the client's own page, to record a voice message after you press the button. A web link opens in
+  your browser.
 
 The protocol, the state, the shell and the render come from [mercurius-ui](https://github.com/opencck/mercurius-ui),
 pinned by commit; the main process is bundled with its protocol core from the TypeScript sources.

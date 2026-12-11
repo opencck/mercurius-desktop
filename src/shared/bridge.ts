@@ -1,5 +1,6 @@
 // What the renderer may ask of the main process. The key never crosses this bridge; the page gets the texts of
-// JSON-RPC of the links the main process dialled, and runs the protocol client over them.
+// JSON-RPC of the links the main process dialled, and runs the protocol client over them. Paths on the disk never
+// come from the page: the main process asks the person through its own dialogs.
 // spec: brief/client-app.md#носители-и-возможности (main repository)
 
 export type AccountView = { server: string; signedIn: boolean; remembered: boolean };
@@ -15,13 +16,31 @@ export type LinkEvent =
   | { id: number; kind: 'ready'; policy: LinkPolicy }
   | { id: number; kind: 'closed'; refused: number | null };
 
-/** The bytes of a picture of a chat, fetched by the main process with a ticket; null — not a picture to show. */
+/** The bytes of a picture or a sound of a chat, fetched by the main process with a ticket; null — not one to show. */
 export type ImageBytes = { type: string; bytes: Uint8Array } | null;
+
+/** An agent of this computer as the page sees it: never its key. */
+export type AgentView = { id: string; title: string; server: string };
+export type AgentsView = { items: AgentView[]; current: string | null };
+
+/** Settings of this computer the page shows and changes. */
+export type DesktopPrefs = { closeToTray: boolean; autostart: boolean; shortcut: boolean; notifications: boolean };
+/** What this system offers of them. */
+export type DesktopPrefsView = DesktopPrefs & { available: { tray: boolean; autostart: boolean; shortcut: boolean; notifications: boolean; encrypted: boolean } };
+
+/** A notification of the system: the window is not in front. */
+export type SystemNotice = { title: string; body: string; chat: string };
+
+export type SaveResult = { saved: true; id: number; name: string } | { saved: false; cancelled: boolean };
+
+/** An answer of an entrance of the sign-in through the bot; status 0 — not asked (refused path or address, no network). */
+export type LoginAnswer = { status: number; body: string };
 
 export interface Bridge {
   account(): Promise<AccountView>;
   /** signs in with the `mdc1.` line of the server */
   signIn(line: string): Promise<SignInResult>;
+  /** forgets the agent shown now on this computer: its key and what was kept of its chats */
   signOut(): Promise<void>;
   /** dials the agent of the account; 0 — there is no account */
   openLink(): Promise<number>;
@@ -32,4 +51,36 @@ export interface Bridge {
   image(path: string): Promise<ImageBytes>;
   /** sends the bytes of an upload to its ticket path; true — the agent took them */
   upload(path: string, bytes: Uint8Array): Promise<boolean>;
+
+  // several agents (В9)
+  agents(): Promise<AgentsView>;
+  /** shows another agent: its link replaces the one now */
+  selectAgent(id: string): Promise<boolean>;
+  /** the sign-in screen for one more agent; the others stay */
+  addAgent(): Promise<void>;
+  forgetAgent(id: string): Promise<void>;
+  /** the agent shown changed from outside the page (the menu of the tray): connect again */
+  onAgentChanged(fn: () => void): () => void;
+
+  // the sign-in through the bot
+  /** a new device key for the agent at this address, kept in the main process; its public half */
+  newKey(server: string): Promise<{ publicPem: string } | { error: 'address' | 'insecure' | 'empty' | 'unsafe' }>;
+  loginFetch(server: string, path: string, body: string | null): Promise<LoginAnswer>;
+  /** the code the bot gave: the device with the key of newKey enters */
+  enrollBot(server: string, code: string, serverKey: string): Promise<SignInResult>;
+
+  // the system (В12)
+  prefs(): Promise<DesktopPrefsView>;
+  setPref(key: keyof DesktopPrefs, value: boolean): Promise<DesktopPrefsView>;
+  notify(notice: SystemNotice): void;
+  /** the person clicked a notification: the chat to open */
+  onOpenChat(fn: (chat: string) => void): () => void;
+  saveFile(path: string, name: string): Promise<SaveResult>;
+  showSaved(id: number): void;
+
+  // work without the network, encrypted by the system
+  offlineRead(): Promise<[string, unknown][]>;
+  offlineWrite(key: string, value: unknown): Promise<void>;
+  offlineRemove(key: string): Promise<void>;
+  offlineClear(): Promise<void>;
 }

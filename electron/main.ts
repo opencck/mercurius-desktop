@@ -1,41 +1,73 @@
-// The main process: owns the window, the device key and the links to the agent. The page runs the protocol client of
-// mercurius-ui over the texts of JSON-RPC that the links carry; it never sees the key.
+// The main process: owns the window, the device keys of the agents of this computer and the links to the agent shown
+// now; the tray, notifications, starting with the system, the shortcut, saving files of the agent, and the chats kept
+// for work without the network. The page runs the protocol client of mercurius-ui over the texts of JSON-RPC that the
+// links carry; it never sees a key or names a path on the disk.
 // spec: brief/client-app.md#носители-и-возможности (main repository)
 // spec: brief/connections.md#клиент-для-рабочего-стола (main repository)
-import { app, BrowserWindow, ipcMain, safeStorage, session, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import {
+  app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, safeStorage, screen, session, shell, Tray,
+  type IpcMainEvent, type IpcMainInvokeEvent,
+} from 'electron';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseInvite, validServerKey } from '@opencck/mercurius-ui/protocol';
+import { Accounts, MAX_AGENTS, newAgentId, viewOf, type Agent, type AgentsState } from './accounts.js';
 import { entranceUrl, httpBase } from './address.js';
 import { desktopDial } from './dial.js';
-import { fetchImage, putUpload } from './files.js';
+import { fetchImage, putUpload, saveFile } from './files.js';
 import { generateKey } from './identity.js';
-import { Keystore, type Account } from './keystore.js';
+import type { Cipher } from './keystore.js';
 import { LinkHub } from './links.js';
+import { loginFetch } from './login.js';
+import { OfflineFiles } from './offline-store.js';
 import { microphoneOnly } from './permissions.js';
-import type { AccountView, SignInResult } from '../src/shared/bridge.js';
+import { isPagePref, loadPrefs, placeOf, savePrefs, type Prefs } from './prefs.js';
+import type { AccountView, AgentsView, DesktopPrefsView, SaveResult, SignInResult } from '../src/shared/bridge.js';
 
 const MAX_LINE = 2_000;
+/** the shortcut of the system that calls the window */
+export const SHORTCUT = 'CommandOrControl+Alt+M';
+/** started by the system with the person's session: in the tray, the window hidden */
+const HIDDEN = '--hidden';
+const CHAT = /^(ws|tg|slack):[A-Za-z0-9:_.-]{1,150}$/;
 
 const here = import.meta.dirname;
 const page = join(here, '..', 'dist', 'index.html');
 const pageUrl = pathToFileURL(page).href;
+const icon = join(here, '..', 'resources', 'icon.png');
+const userData = app.getPath('userData');
 
 let window: BrowserWindow | null = null;
-let account: Account | null = null;
+let tray: Tray | null = null;
+let quitting = false;
+/** the agents saved on this computer */
+let agents: AgentsState = { items: [], current: null };
+/** the agent shown now; a new one is not in `agents` until the agent let its device in */
+let account: Agent | null = null;
 /** the one-time code of a new device, spent by its first connection that the agent let in */
 let enroll: string | undefined;
 let remembered = false;
+/** the key made for a sign-in through the bot, until the bot gives its code */
+let pendingKey: { server: string; privatePem: string } | null = null;
+let offline: OfflineFiles | null = null;
+let prefs: Prefs;
+/** files saved in this run: the page asks to show one by its number, never by a path */
+const saved = new Map<number, string>();
+let savedNext = 0;
 
-const keystore = new Keystore(join(app.getPath('userData'), 'account.json'), {
+const cipher: Cipher = {
   // On Linux without a keyring Electron falls back to "basic_text": a fixed password, as good as plain text.
   available: () => safeStorage.isEncryptionAvailable()
     && (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
   encrypt: (text) => safeStorage.encryptString(text),
   decrypt: (data) => safeStorage.decryptString(data),
-});
+};
+const accounts = new Accounts(join(userData, 'agents.json'), join(userData, 'account.json'), cipher);
+const prefsFile = join(userData, 'prefs.json');
+const offlineOf = (id: string): OfflineFiles => new OfflineFiles(join(userData, 'offline', id), cipher);
 
-// Writes and deletes of the account file run one after another: a sign-out during a sign-in leaves no key behind.
+// Writes and deletes of the files of the agents run one after another: a sign-out during a sign-in leaves no key.
 let disk: Promise<unknown> = Promise.resolve();
 function onDisk<T>(fn: () => Promise<T>): Promise<T> {
   const run = disk.then(fn, fn);
@@ -47,19 +79,51 @@ const links = new LinkHub((event) => {
   if (event.kind === 'closed' && event.refused !== null) {
     // a revoked key (401) or one never saved is forgotten; a device refused for another reason (a changed server key
     // or address) keeps its saved key and is dialled again at the next start
-    if (event.refused === 401 || !remembered) {
-      forget();
+    if ((event.refused === 401 || !remembered) && account !== null) {
+      void forgetAgent(account.id);
     }
   }
   window?.webContents.send('link', event);
 });
 
-function forget(): void {
+/** Shows an agent of the list (or none): the link of the one before closes, its kept chats stay on the disk. */
+function show(agent: Agent | null): void {
   links.closeAll();
-  account = null;
+  account = agent;
   enroll = undefined;
+  remembered = agent !== null;
+  offline = agent === null || !cipher.available() ? null : offlineOf(agent.id);
+}
+
+/** Forgets an agent on this computer: its key, what was kept of its chats; the next one of the list is shown. */
+async function forgetAgent(id: string): Promise<void> {
+  if (account?.id === id) {
+    const gone = offline ?? offlineOf(id);
+    show(null);
+    await gone.clear().catch(() => undefined);
+  } else {
+    await offlineOf(id).clear().catch(() => undefined);
+  }
+  agents = { items: agents.items.filter(a => a.id !== id), current: agents.current === id ? null : agents.current };
+  agents.current ??= agents.items[0]?.id ?? null;
+  await onDisk(async () => {
+    if (agents.items.length === 0) {
+      await accounts.clear();
+    } else {
+      await accounts.save(agents);
+    }
+  }).catch(() => undefined);
+  updateTray();
+}
+
+/** Starts a new device of an agent with a code: shown at once, saved once the agent lets it in. */
+function startDevice(server: string, privatePem: string, serverKey: string, code: string): SignInResult {
+  show(null);
+  account = { id: newAgentId(), title: '', server, key: privatePem, serverKey };
+  enroll = code;
   remembered = false;
-  void onDisk(() => keystore.clear()).catch(() => undefined);
+  offline = cipher.available() ? offlineOf(account.id) : null;
+  return { ok: true, remembered: false, server };
 }
 
 /** Only our own page may call the main process. */
@@ -87,8 +151,7 @@ function urlError(e: unknown): 'insecure' | 'empty' | 'address' {
 handle('account:get', (): AccountView => ({ server: account?.server ?? '', signedIn: account !== null, remembered }), { server: '', signedIn: false, remembered: false });
 
 // spec: brief/client-app.md#вход-в-клиентское-приложение — the `mdc1.` line of the server: the address, the instance
-//       key to pin and a one-time code; the device makes its key and registers with the code. Keys of the WebSocket
-//       API (`mk_`) no longer sign in: every way ends with a device on /connect/ws.
+//       key to pin and a one-time code; the device makes its key and registers with the code.
 handle('account:signIn', (line: unknown): SignInResult => {
   if (typeof line !== 'string' || line.length > MAX_LINE) {
     return { ok: false, error: 'code' };
@@ -103,23 +166,61 @@ handle('account:signIn', (line: unknown): SignInResult => {
     return { ok: false, error: urlError(e) };
   }
   // the code is spent on the first connection: without a place to keep the device key it would be lost with it
-  if (!keystore.canSave()) {
+  if (!accounts.canSave()) {
     return { ok: false, error: 'unsafe' };
   }
-  links.closeAll();
-  account = { server: invite.server, key: generateKey().privatePem, serverKey: invite.serverKey };
-  enroll = invite.code;
-  remembered = false;
-  return { ok: true, remembered: false, server: invite.server };
+  return startDevice(invite.server, generateKey().privatePem, invite.serverKey, invite.code);
 }, { ok: false, error: 'code' });
 
 handle('account:signOut', async (): Promise<void> => {
-  links.closeAll();
-  account = null;
-  enroll = undefined;
-  remembered = false;
-  await onDisk(() => keystore.clear()).catch(() => undefined);
+  if (account !== null) {
+    await forgetAgent(account.id);
+  }
 }, undefined);
+
+handle('agents:get', (): AgentsView => ({ items: agents.items.map(viewOf), current: account?.id ?? null }), { items: [], current: null });
+async function selectAgent(id: unknown): Promise<boolean> {
+  const agent = agents.items.find(a => a.id === id);
+  if (agent === undefined) {
+    return false;
+  }
+  show(agent);
+  agents = { ...agents, current: agent.id };
+  await onDisk(() => accounts.save(agents)).catch(() => undefined);
+  updateTray();
+  return true;
+}
+handle('agents:select', selectAgent, false);
+handle('agents:add', (): void => show(null), undefined);
+handle('agents:forget', (id: unknown): Promise<void> => (typeof id === 'string' ? forgetAgent(id) : Promise.resolve()), undefined);
+
+// spec: brief/client-app.md#вход-в-клиентское-приложение — the desktop signs in through the bot (link and QR); the key
+//       is made here and only its public half goes to the page and the agent
+handle('login:newKey', (server: unknown) => {
+  if (typeof server !== 'string') {
+    return { error: 'address' as const };
+  }
+  try {
+    entranceUrl(server);
+  } catch (e) {
+    return { error: urlError(e) };
+  }
+  if (!accounts.canSave()) {
+    return { error: 'unsafe' as const };
+  }
+  const key = generateKey();
+  pendingKey = { server, privatePem: key.privatePem };
+  return { publicPem: key.publicPem };
+}, { error: 'address' as const });
+handle('login:fetch', (server: unknown, path: unknown, body: unknown) => loginFetch(server, path, body), { status: 0, body: '' });
+handle('login:enroll', (server: unknown, code: unknown, serverKey: unknown): SignInResult => {
+  const key = pendingKey;
+  if (key === null || server !== key.server || typeof code !== 'string' || code === '' || code.length > 256 || typeof serverKey !== 'string' || !validServerKey(serverKey)) {
+    return { ok: false, error: 'code' };
+  }
+  pendingKey = null;
+  return startDevice(key.server, key.privatePem, serverKey, code);
+}, { ok: false, error: 'code' });
 
 handle('link:open', (): number => {
   const acc = account;
@@ -134,12 +235,14 @@ handle('link:open', (): number => {
     onReady: (ready) => {
       links.ready(id, ready.policy);
       if (enroll !== undefined && account === acc) {
-        // the agent let the new device in: its code is spent, its key is kept
+        // the agent let the new device in: its code is spent, its key is kept with the other agents
         enroll = undefined;
-        void onDisk(() => keystore.save(acc.server, acc.key, acc.serverKey)).then((saved) => {
+        agents = { items: [...agents.items.filter(a => a.id !== acc.id), acc].slice(-MAX_AGENTS), current: acc.id };
+        void onDisk(() => accounts.save(agents)).then((ok) => {
           if (account === acc) {
-            remembered = saved;
+            remembered = ok;
           }
+          updateTray();
         }, () => undefined);
       }
     },
@@ -157,13 +260,178 @@ listen('link:close', (id) => links.close(id));
 handle('file:image', (path: unknown) => (account === null ? null : fetchImage(httpBase(account.server), path)), null);
 handle('file:upload', (path: unknown, bytes: unknown) => (account === null ? false : putUpload(httpBase(account.server), path, bytes)), false);
 
-function createWindow(): void {
+// spec: brief/client-app.md#носители-и-возможности — a file of the agent is saved where the person chose in the dialog
+handle('file:save', async (path: unknown, name: unknown): Promise<SaveResult> => {
+  const acc = account;
+  if (acc === null || window === null) {
+    return { saved: false, cancelled: false };
+  }
+  const owner = window;
+  const got = await saveFile(
+    httpBase(acc.server), path, name,
+    async (suggested) => {
+      const r = await dialog.showSaveDialog(owner, { defaultPath: join(app.getPath('downloads'), suggested) });
+      return r.canceled || r.filePath === undefined || r.filePath === '' ? null : r.filePath;
+    },
+    (target, bytes) => writeFile(target, bytes),
+  );
+  if (!got.saved) {
+    return got;
+  }
+  const id = ++savedNext;
+  saved.set(id, got.target);
+  return { saved: true, id, name: got.target.split(/[\\/]/).pop() ?? '' };
+}, { saved: false, cancelled: false });
+listen('file:show', (id) => {
+  const target = typeof id === 'number' ? saved.get(id) : undefined;
+  if (target !== undefined) {
+    shell.showItemInFolder(target);
+  }
+});
+
+// spec: brief/client-app.md#работа-без-сети — the chats of the agent shown now, encrypted by the system
+handle('offline:read', async (): Promise<[string, unknown][]> => (offline === null ? [] : [...(await offline.readAll()).entries()]), []);
+handle('offline:write', (key: unknown, value: unknown) => (offline === null || typeof key !== 'string' ? undefined : offline.write(key, value)), undefined);
+handle('offline:remove', (key: unknown) => (offline === null || typeof key !== 'string' ? undefined : offline.remove(key)), undefined);
+handle('offline:clear', () => offline?.clear(), undefined);
+
+// --- the system: settings, tray, shortcut, autostart, notifications
+
+const autostartAvailable = (): boolean => process.platform === 'win32' || process.platform === 'darwin';
+
+function prefsView(): DesktopPrefsView {
+  return {
+    closeToTray: prefs.closeToTray, autostart: prefs.autostart, shortcut: prefs.shortcut, notifications: prefs.notifications,
+    available: { tray: tray !== null, autostart: autostartAvailable(), shortcut: true, notifications: Notification.isSupported(), encrypted: cipher.available() },
+  };
+}
+
+function applyPrefs(): void {
+  if (autostartAvailable()) {
+    app.setLoginItemSettings({ openAtLogin: prefs.autostart, args: [HIDDEN] });
+  }
+  globalShortcut.unregister(SHORTCUT);
+  if (prefs.shortcut) {
+    globalShortcut.register(SHORTCUT, () => {
+      if (window?.isVisible() === true && window.isFocused()) {
+        window.hide();
+      } else {
+        bringBack();
+      }
+    });
+  }
+}
+
+handle('prefs:get', prefsView, null as unknown as DesktopPrefsView);
+handle('prefs:set', async (key: unknown, value: unknown): Promise<DesktopPrefsView> => {
+  if (isPagePref(key, value)) {
+    prefs = { ...prefs, [key]: value };
+    applyPrefs();
+    await savePrefs(prefsFile, prefs).catch(() => undefined);
+  }
+  return prefsView();
+}, null as unknown as DesktopPrefsView);
+
+// spec: brief/client-app.md#носители-и-возможности — a message, a card or the end of a turn while the window is away
+listen('system:notify', (n) => {
+  if (!prefs.notifications || !Notification.isSupported() || (window?.isVisible() === true && window.isFocused())) {
+    return;
+  }
+  const o = typeof n === 'object' && n !== null ? n as Record<string, unknown> : {};
+  const chat = typeof o.chat === 'string' && CHAT.test(o.chat) ? o.chat : null;
+  const title = typeof o.title === 'string' ? o.title.slice(0, 100) : '';
+  const body = typeof o.body === 'string' ? o.body.slice(0, 200) : '';
+  const notice = new Notification({ title: title === '' ? 'Mercurius' : title, body, icon });
+  notice.on('click', () => {
+    bringBack();
+    if (chat !== null) {
+      window?.webContents.send('open-chat', chat);
+    }
+  });
+  notice.show();
+});
+
+/** Shows the window in front, made again if it was closed. */
+function bringBack(): void {
+  if (window === null) {
+    createWindow(true);
+    return;
+  }
+  if (window.isMinimized()) {
+    window.restore();
+  }
+  // ref: references/hermes-agent/apps/desktop/electron/minimize-to-tray.ts@e96221fa:L95-L99 (restoreHidden) — on
+  //      Windows a window shown inactive can come back dead to input: show and focus it
+  window.show();
+  window.focus();
+}
+
+function updateTray(): void {
+  if (tray === null) {
+    return;
+  }
+  const items: Electron.MenuItemConstructorOptions[] = [
+    { label: 'Mercurius', click: bringBack },
+    { type: 'separator' },
+    ...agents.items.map((a): Electron.MenuItemConstructorOptions => ({
+      label: a.title !== '' ? a.title : a.server.replace(/^https:\/\//, ''),
+      type: 'radio',
+      checked: account?.id === a.id,
+      click: () => {
+        bringBack();
+        void selectAgent(a.id).then((ok) => {
+          if (ok) {
+            window?.webContents.send('agent-changed');
+          }
+        });
+      },
+    })),
+    ...(agents.items.length > 0 ? [{ type: 'separator' as const }] : []),
+    { label: 'Quit', click: () => { quitting = true; app.quit(); } },
+  ];
+  tray.setContextMenu(Menu.buildFromTemplate(items));
+}
+
+function createTray(): void {
+  try {
+    const image = nativeImage.createFromPath(icon).resize({ width: process.platform === 'darwin' ? 18 : 16 });
+    tray = new Tray(image);
+    tray.setToolTip('Mercurius');
+    tray.on('click', bringBack);
+    updateTray();
+  } catch {
+    // a system without a tray (some Linux desktops): closing the window then quits
+    tray = null;
+  }
+}
+
+let boundsTimer: ReturnType<typeof setTimeout> | null = null;
+function rememberBounds(): void {
+  if (boundsTimer !== null) {
+    clearTimeout(boundsTimer);
+  }
+  boundsTimer = setTimeout(() => {
+    boundsTimer = null;
+    if (window === null || window.isDestroyed()) {
+      return;
+    }
+    const b = window.getNormalBounds();
+    prefs = { ...prefs, bounds: { ...b, maximized: window.isMaximized() } };
+    void savePrefs(prefsFile, prefs).catch(() => undefined);
+  }, 500);
+}
+
+function createWindow(visible: boolean): void {
+  const place = placeOf(prefs.bounds, screen.getAllDisplays().map(d => d.workArea));
   window = new BrowserWindow({
-    width: 1100,
-    height: 760,
+    width: place?.width ?? 1100,
+    height: place?.height ?? 760,
+    ...(place === null ? {} : { x: place.x, y: place.y }),
     minWidth: 720,
     minHeight: 480,
+    show: false,
     title: 'Mercurius',
+    icon,
     backgroundColor: '#070D18',
     webPreferences: {
       preload: join(here, 'preload.cjs'),
@@ -174,6 +442,24 @@ function createWindow(): void {
       spellcheck: true,
     },
   });
+  if (place?.maximized === true) {
+    window.maximize();
+  }
+  window.once('ready-to-show', () => {
+    if (visible) {
+      window?.show();
+    }
+  });
+  for (const e of ['resize', 'move', 'maximize', 'unmaximize'] as const) {
+    window.on(e as 'resize', rememberBounds);
+  }
+  window.on('close', (event) => {
+    // closing leaves the app in the tray when the person chose so; the links keep the agent reaching them
+    if (!quitting && prefs.closeToTray && tray !== null) {
+      event.preventDefault();
+      window?.hide();
+    }
+  });
   window.on('closed', () => {
     links.closeAll();
     window = null;
@@ -183,8 +469,8 @@ function createWindow(): void {
   void window.loadURL(pageUrl);
 }
 
-// Text from the agent never becomes code or navigation: no new windows, no leaving the page, no permissions
-// (plan Б50). A link the person confirmed opens in the system browser, and only for http(s).
+// Text from the agent never becomes code or navigation: no new windows, no leaving the page, no permissions but the
+// microphone of the page (plan Б50). A link the person confirmed opens in the system browser, and only for http(s).
 app.on('web-contents-created', (_e, contents) => {
   contents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) {
@@ -203,15 +489,12 @@ app.on('web-contents-created', (_e, contents) => {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (window !== null) {
-      if (window.isMinimized()) {
-        window.restore();
-      }
-      window.focus();
-    }
-  });
+  app.on('second-instance', bringBack);
   app.enableSandbox();
+  app.on('before-quit', () => {
+    quitting = true;
+  });
+  app.on('will-quit', () => globalShortcut.unregisterAll());
   void app.whenReady().then(async () => {
     // spec: brief/client-app.md#голос-в-клиентском-приложении — the microphone, and only it, for the app's own page
     //       (the person still pressed the record button); every other permission and every other page — no
@@ -220,27 +503,33 @@ if (!app.requestSingleInstanceLock()) {
     });
     session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) =>
       wc === window?.webContents && microphoneOnly(permission, { requestingUrl: origin, ...details }, pageUrl));
-    const saved = await keystore.load();
-    if (saved !== null) {
-      try {
-        entranceUrl(saved.server);
-        if (validServerKey(saved.serverKey) && saved.key.startsWith('-----BEGIN')) {
-          account = saved;
-          remembered = true;
-        }
-      } catch {
-        // a damaged address: the person signs in again
+    prefs = await loadPrefs(prefsFile);
+    agents = await accounts.load();
+    const current = agents.items.find(a => a.id === agents.current) ?? null;
+    const usable = current !== null && validServerKey(current.serverKey) && current.key.startsWith('-----BEGIN');
+    try {
+      if (usable) {
+        entranceUrl(current.server);
+        show(current);
       }
+    } catch {
+      // a damaged address: the person signs in again
     }
-    createWindow();
+    createTray();
+    applyPrefs();
+    // started with the system: in the tray, without the window
+    createWindow(!(process.argv.includes(HIDDEN) && tray !== null));
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
-        createWindow();
+        createWindow(true);
+      } else {
+        bringBack();
       }
     });
   });
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') {
+    // with the tray the app keeps running only when the person chose to keep it there
+    if (process.platform !== 'darwin' && !(prefs.closeToTray && tray !== null && !quitting)) {
       app.quit();
     }
   });
