@@ -413,7 +413,8 @@ listen('file:show', (id) => {
 
 handle('machine:get', (): MachineView => machine.view(), null as unknown as MachineView);
 handle('machine:platform', () => ({
-  os: process.platform === 'win32' ? 'windows' : process.platform,
+  // the names of the agent: windows, linux, macos
+  os: process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : process.platform,
   arch: process.arch === 'x64' ? 'amd64' : process.arch,
 }), { os: '', arch: '' });
 

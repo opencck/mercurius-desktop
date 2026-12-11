@@ -81,7 +81,12 @@ describe('the built-in machine client', () => {
     await m.load();
     return { m, home, children, runs, views, timers };
   }
-  const tick = () => new Promise(r => setTimeout(r, 0));
+  /** waits until the events written to the fake child were read */
+  const until = async (ok: () => boolean) => {
+    for (let i = 0; i < 200 && !ok(); i++) {
+      await new Promise(r => setTimeout(r, 5));
+    }
+  };
 
   it('joins with the code in its own folder and follows the state of the client', async () => {
     const x = await machine();
@@ -89,7 +94,7 @@ describe('the built-in machine client', () => {
     expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'join', '--yes', '--server', 'https://a.example', '--server-key', 'SHA256:' + 'a'.repeat(64), '--code', 'c0de']);
     x.children[0]!.say({ event: 'ready', device: 'm1', name: 'PC', status: 'active', fingerprint: 'SHA256:b' });
     x.children[0]!.say({ event: 'exec', phase: 'start', shell: 'cmd', command: 'dir' });
-    await tick();
+    await until(() => x.m.view().journal.length === 2);
     const v = x.m.view();
     expect([v.state, v.enabled, v.device?.name]).toEqual(['online', true, 'PC']);
     expect(v.journal.map(e => e.event)).toEqual(['ready', 'exec']);
@@ -106,14 +111,14 @@ describe('the built-in machine client', () => {
     x.timers.shift()!();
     expect(x.runs).toHaveLength(2);
     x.children[1]!.say({ event: 'state', state: 'refused', detail: 'revoked' });
-    await tick();
+    await until(() => x.m.view().state === 'refused');
     x.children[1]!.child.emit('exit', 1);
     expect(x.m.view()).toMatchObject({ state: 'refused', enabled: false });
     expect(x.timers).toHaveLength(0);
 
     await x.m.setEnabled(true);
     x.children[2]!.say({ event: 'paused', paused: true });
-    await tick();
+    await until(() => x.m.view().paused);
     expect(x.m.view().paused).toBe(true);
     await x.m.setEnabled(false);
     expect(x.children[2]!.written).toContain('quit');
