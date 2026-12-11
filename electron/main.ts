@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { parseInvite, validServerKey } from '@opencck/mercurius-ui/protocol';
 import { entranceUrl, httpBase } from './address.js';
 import { desktopDial } from './dial.js';
-import { fetchImage } from './files.js';
+import { fetchImage, putUpload } from './files.js';
 import { generateKey } from './identity.js';
 import { Keystore, type Account } from './keystore.js';
 import { LinkHub } from './links.js';
@@ -154,6 +154,7 @@ listen('link:send', (id, text) => {
 listen('link:close', (id) => links.close(id));
 
 handle('file:image', (path: unknown) => (account === null ? null : fetchImage(httpBase(account.server), path)), null);
+handle('file:upload', (path: unknown, bytes: unknown) => (account === null ? false : putUpload(httpBase(account.server), path, bytes)), false);
 
 function createWindow(): void {
   window = new BrowserWindow({

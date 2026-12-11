@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchImage, MAX_IMAGE } from '../electron/files.js';
+import { fetchImage, MAX_IMAGE, MAX_UPLOAD, putUpload } from '../electron/files.js';
 
 const T = '/api/app/files/' + 'a'.repeat(43);
 
@@ -26,5 +26,25 @@ describe('pictures fetched by the main process', () => {
   it('gives nothing when the fetch fails', async () => {
     const failing = (() => Promise.reject(new Error('down'))) as unknown as typeof fetch;
     expect(await fetchImage('https://a', T, failing)).toBeNull();
+  });
+
+  it('puts an upload only to a ticket path of the agent, within the bound, and counts only 204 as sent', async () => {
+    const sent: [string, RequestInit | undefined][] = [];
+    let status = 204;
+    const fetchFn = ((url: string, init?: RequestInit) => {
+      sent.push([url, init]);
+      return Promise.resolve(new Response(null, { status }));
+    }) as unknown as typeof fetch;
+
+    expect(await putUpload('https://a', 'https://evil/x', new Uint8Array([1]), fetchFn)).toBe(false);
+    expect(await putUpload('https://a', T, 'bytes', fetchFn)).toBe(false);
+    expect(await putUpload('https://a', T, new Uint8Array(), fetchFn)).toBe(false);
+    expect(await putUpload('https://a', T, new Uint8Array(MAX_UPLOAD + 1), fetchFn)).toBe(false);
+    expect(sent).toEqual([]);
+    expect(await putUpload('https://a', T, new Uint8Array([1, 2]), fetchFn)).toBe(true);
+    status = 413;
+    expect(await putUpload('https://a', T, new Uint8Array([1, 2]), fetchFn)).toBe(false);
+    expect(sent[0]![0]).toBe('https://a' + T);
+    expect(sent[0]![1]).toMatchObject({ method: 'PUT', redirect: 'error' });
   });
 });

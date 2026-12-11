@@ -30,4 +30,6 @@ export interface Bridge {
   onLink(fn: (event: LinkEvent) => void): () => void;
   /** a ticket path of the agent (`/api/app/files/<token>`) */
   image(path: string): Promise<ImageBytes>;
+  /** sends the bytes of an upload to its ticket path; true — the agent took them */
+  upload(path: string, bytes: Uint8Array): Promise<boolean>;
 }

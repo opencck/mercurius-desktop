@@ -16,6 +16,7 @@ const bridge: Bridge = {
     return () => { ipcRenderer.removeListener('link', h); };
   },
   image: (path) => ipcRenderer.invoke('file:image', String(path)),
+  upload: (path, bytes) => ipcRenderer.invoke('file:upload', String(path), bytes instanceof Uint8Array ? bytes : new Uint8Array()),
 };
 
 contextBridge.exposeInMainWorld('mercurius', bridge);
