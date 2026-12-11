@@ -62,6 +62,8 @@ export class Accounts {
         // a key this system cannot read any more (another user, a reinstalled system): that agent signs in again
       }
     }
+    // a key of the earlier version left behind by a stop between the move and its delete
+    await this.legacy.clear().catch(() => undefined);
     const shown = typeof current === 'string' && agents.some(a => a.id === current) ? current : agents[0]?.id ?? null;
     return { items: agents, current: shown };
   }

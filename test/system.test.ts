@@ -147,6 +147,9 @@ describe('saving a file of the agent', () => {
     expect(safeName('')).toBe('file');
     expect(safeName('a\u0001b.txt')).toBe('a_b.txt');
     expect(safeName('...hidden')).toBe('hidden');
+    // a right-to-left mark would make an .exe look like a .pdf; trailing dots and spaces go
+    expect(safeName('report‮fdp.exe')).toBe('report_fdp.exe');
+    expect(safeName('run.exe. . ')).toBe('run.exe');
   });
 });
 

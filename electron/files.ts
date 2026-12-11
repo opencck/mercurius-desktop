@@ -55,7 +55,10 @@ const SAVE_TIMEOUT = 300_000;
 /** A file name the system takes: no folders, no characters Windows refuses, not empty. */
 export function safeName(name: unknown): string {
   const base = (typeof name === 'string' ? name : '').split(/[/\\]/).pop() ?? '';
-  const clean = [...base].map(c => (c.charCodeAt(0) < 32 || '<>:"|?*'.includes(c) ? '_' : c)).join('').replace(/^\.+/, '').trim().slice(0, 180);
+  // control and format characters (a right-to-left mark makes "x\u202Efdp.exe" look like "xexe.pdf") and the
+  // characters Windows refuses become "_"; dots and spaces at the ends go
+  const clean = [...base].map(c => (/[\p{Cc}\p{Cf}]/u.test(c) || '<>:"|?*'.includes(c) ? '_' : c)).join('')
+    .replace(/^[.\s]+/, '').replace(/[.\s]+$/, '').slice(0, 180);
   return clean === '' ? 'file' : clean;
 }
 

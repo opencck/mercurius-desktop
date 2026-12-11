@@ -68,6 +68,11 @@ export class OfflineFiles {
       }
       await mkdir(this.dir, { recursive: true, mode: 0o700 });
       const file = this.path(key);
+      // a new key past the bound is not kept: what is read back is bounded too
+      const names = await readdir(this.dir);
+      if (names.length >= MAX_FILES && !names.includes(file.slice(this.dir.length + 1))) {
+        return;
+      }
       await writeFile(file + '.tmp', this.cipher.encrypt(text), { mode: 0o600 });
       await rename(file + '.tmp', file);
     });

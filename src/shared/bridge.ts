@@ -59,8 +59,8 @@ export interface Bridge {
   /** the sign-in screen for one more agent; the others stay */
   addAgent(): Promise<void>;
   forgetAgent(id: string): Promise<void>;
-  /** the agent shown changed from outside the page (the menu of the tray): connect again */
-  onAgentChanged(fn: () => void): () => void;
+  /** the person chose another agent outside the page (the menu of the tray): the page ends its session and selects it */
+  onSelectAgent(fn: (id: string) => void): () => void;
 
   // the sign-in through the bot
   /** a new device key for the agent at this address, kept in the main process; its public half */

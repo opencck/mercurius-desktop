@@ -196,10 +196,7 @@ onMounted(async () => {
     mode.value = 'chat';
     startChat.value = chat;
   }));
-  stops.push(bridge.onAgentChanged(() => {
-    end();
-    void resume();
-  }));
+  stops.push(bridge.onSelectAgent((id) => void select(id)));
   await resume();
 });
 

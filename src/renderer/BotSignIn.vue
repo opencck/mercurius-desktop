@@ -74,7 +74,8 @@ onUnmounted(() => bot.value?.cancel());
 
 <template>
   <div class="flex flex-col gap-3" data-bot-sign-in>
-    <div class="flex items-center gap-2 text-xs text-muted">
+    <!-- the shared block of the bot has its own separator -->
+    <div v-if="bot === null" class="flex items-center gap-2 text-xs text-muted">
       <span class="h-px flex-1 bg-(--ui-border)" /><span>{{ t('login.or') }}</span><span class="h-px flex-1 bg-(--ui-border)" />
     </div>
     <form v-if="bot === null" class="flex flex-col gap-2" @submit.prevent="next">

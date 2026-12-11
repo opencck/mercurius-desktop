@@ -8,7 +8,7 @@ import {
   app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, safeStorage, screen, session, shell, Tray,
   type IpcMainEvent, type IpcMainInvokeEvent,
 } from 'electron';
-import { writeFile } from 'node:fs/promises';
+import { readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseInvite, validServerKey } from '@opencck/mercurius-ui/protocol';
@@ -31,6 +31,9 @@ export const SHORTCUT = 'CommandOrControl+Alt+M';
 /** started by the system with the person's session: in the tray, the window hidden */
 const HIDDEN = '--hidden';
 const CHAT = /^(ws|tg|slack):[A-Za-z0-9:_.-]{1,150}$/;
+const AGENT_ID = /^[a-z0-9]{8,32}$/;
+/** at most one notification of the system this often */
+const NOTICE_EVERY = 1500;
 
 const here = import.meta.dirname;
 const page = join(here, '..', 'dist', 'index.html');
@@ -65,7 +68,21 @@ const cipher: Cipher = {
 };
 const accounts = new Accounts(join(userData, 'agents.json'), join(userData, 'account.json'), cipher);
 const prefsFile = join(userData, 'prefs.json');
-const offlineOf = (id: string): OfflineFiles => new OfflineFiles(join(userData, 'offline', id), cipher);
+const offlineRoot = join(userData, 'offline');
+/** one store per agent for the whole run: its writes and its wipe are in one queue, so a wipe is never undone */
+const stores = new Map<string, OfflineFiles>();
+/** The store of an agent; the id is one the main process made (a folder name of a fixed form, never a path). */
+function offlineOf(id: string): OfflineFiles {
+  if (!AGENT_ID.test(id)) {
+    throw new Error('agent id');
+  }
+  let store = stores.get(id);
+  if (store === undefined) {
+    store = new OfflineFiles(join(offlineRoot, id), cipher);
+    stores.set(id, store);
+  }
+  return store;
+}
 
 // Writes and deletes of the files of the agents run one after another: a sign-out during a sign-in leaves no key.
 let disk: Promise<unknown> = Promise.resolve();
@@ -91,19 +108,23 @@ function show(agent: Agent | null): void {
   links.closeAll();
   account = agent;
   enroll = undefined;
+  pendingKey = null;
   remembered = agent !== null;
   offline = agent === null || !cipher.available() ? null : offlineOf(agent.id);
 }
 
 /** Forgets an agent on this computer: its key, what was kept of its chats; the next one of the list is shown. */
-async function forgetAgent(id: string): Promise<void> {
-  if (account?.id === id) {
-    const gone = offline ?? offlineOf(id);
-    show(null);
-    await gone.clear().catch(() => undefined);
-  } else {
-    await offlineOf(id).clear().catch(() => undefined);
+async function forgetAgent(id: unknown): Promise<void> {
+  // only an agent this computer knows: an id from the page is never a path
+  if (typeof id !== 'string' || !AGENT_ID.test(id) || (account?.id !== id && !agents.items.some(a => a.id === id))) {
+    return;
   }
+  if (account?.id === id) {
+    show(null);
+  }
+  const gone = offlineOf(id);
+  stores.delete(id);
+  await gone.clear().catch(() => undefined);
   agents = { items: agents.items.filter(a => a.id !== id), current: agents.current === id ? null : agents.current };
   agents.current ??= agents.items[0]?.id ?? null;
   await onDisk(async () => {
@@ -118,6 +139,10 @@ async function forgetAgent(id: string): Promise<void> {
 
 /** Starts a new device of an agent with a code: shown at once, saved once the agent lets it in. */
 function startDevice(server: string, privatePem: string, serverKey: string, code: string): SignInResult {
+  // a device left half-enrolled before is forgotten with its kept chats
+  if (account !== null && !remembered) {
+    void offlineOf(account.id).clear().catch(() => undefined);
+  }
   show(null);
   account = { id: newAgentId(), title: '', server, key: privatePem, serverKey };
   enroll = code;
@@ -148,7 +173,11 @@ function urlError(e: unknown): 'insecure' | 'empty' | 'address' {
   return code === 'insecure' || code === 'empty' ? code : 'address';
 }
 
-handle('account:get', (): AccountView => ({ server: account?.server ?? '', signedIn: account !== null, remembered }), { server: '', signedIn: false, remembered: false });
+// the answers wait for the writes on their way: a device the agent just let in is saved before it is reported
+handle('account:get', async (): Promise<AccountView> => {
+  await disk;
+  return { server: account?.server ?? '', signedIn: account !== null, remembered };
+}, { server: '', signedIn: false, remembered: false });
 
 // spec: brief/client-app.md#вход-в-клиентское-приложение — the `mdc1.` line of the server: the address, the instance
 //       key to pin and a one-time code; the device makes its key and registers with the code.
@@ -178,7 +207,10 @@ handle('account:signOut', async (): Promise<void> => {
   }
 }, undefined);
 
-handle('agents:get', (): AgentsView => ({ items: agents.items.map(viewOf), current: account?.id ?? null }), { items: [], current: null });
+handle('agents:get', async (): Promise<AgentsView> => {
+  await disk;
+  return { items: agents.items.map(viewOf), current: account?.id ?? null };
+}, { items: [], current: null });
 async function selectAgent(id: unknown): Promise<boolean> {
   const agent = agents.items.find(a => a.id === id);
   if (agent === undefined) {
@@ -192,7 +224,7 @@ async function selectAgent(id: unknown): Promise<boolean> {
 }
 handle('agents:select', selectAgent, false);
 handle('agents:add', (): void => show(null), undefined);
-handle('agents:forget', (id: unknown): Promise<void> => (typeof id === 'string' ? forgetAgent(id) : Promise.resolve()), undefined);
+handle('agents:forget', (id: unknown): Promise<void> => forgetAgent(id), undefined);
 
 // spec: brief/client-app.md#вход-в-клиентское-приложение — the desktop signs in through the bot (link and QR); the key
 //       is made here and only its public half goes to the page and the agent
@@ -212,7 +244,10 @@ handle('login:newKey', (server: unknown) => {
   pendingKey = { server, privatePem: key.privatePem };
   return { publicPem: key.publicPem };
 }, { error: 'address' as const });
-handle('login:fetch', (server: unknown, path: unknown, body: unknown) => loginFetch(server, path, body), { status: 0, body: '' });
+// the ways are asked before a key is made; the start and the poll only for the address of the sign-in in progress
+handle('login:fetch', (server: unknown, path: unknown, body: unknown) =>
+  (path === '/web/login/ways' || (pendingKey !== null && server === pendingKey.server) ? loginFetch(server, path, body) : { status: 0, body: '' }),
+{ status: 0, body: '' });
 handle('login:enroll', (server: unknown, code: unknown, serverKey: unknown): SignInResult => {
   const key = pendingKey;
   if (key === null || server !== key.server || typeof code !== 'string' || code === '' || code.length > 256 || typeof serverKey !== 'string' || !validServerKey(serverKey)) {
@@ -237,7 +272,15 @@ handle('link:open', (): number => {
       if (enroll !== undefined && account === acc) {
         // the agent let the new device in: its code is spent, its key is kept with the other agents
         enroll = undefined;
-        agents = { items: [...agents.items.filter(a => a.id !== acc.id), acc].slice(-MAX_AGENTS), current: acc.id };
+        // the same agent signed in again replaces its old device on this computer; past the bound the oldest goes
+        const replaced = agents.items.filter(a => a.id !== acc.id && a.server === acc.server);
+        const kept = [...agents.items.filter(a => a.id !== acc.id && a.server !== acc.server), acc];
+        const dropped = [...replaced, ...kept.slice(0, Math.max(0, kept.length - MAX_AGENTS))];
+        agents = { items: kept.slice(-MAX_AGENTS), current: acc.id };
+        for (const old of dropped) {
+          stores.delete(old.id);
+          void new OfflineFiles(join(offlineRoot, old.id), cipher).clear().catch(() => undefined);
+        }
         void onDisk(() => accounts.save(agents)).then((ok) => {
           if (account === acc) {
             remembered = ok;
@@ -273,7 +316,13 @@ handle('file:save', async (path: unknown, name: unknown): Promise<SaveResult> =>
       const r = await dialog.showSaveDialog(owner, { defaultPath: join(app.getPath('downloads'), suggested) });
       return r.canceled || r.filePath === undefined || r.filePath === '' ? null : r.filePath;
     },
-    (target, bytes) => writeFile(target, bytes),
+    async (target, bytes) => {
+      await writeFile(target, bytes);
+      // a file from the internet keeps the mark of where it came from: Windows warns before running it
+      if (process.platform === 'win32') {
+        await writeFile(target + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\n').catch(() => undefined);
+      }
+    },
   );
   if (!got.saved) {
     return got;
@@ -308,6 +357,7 @@ function prefsView(): DesktopPrefsView {
 
 function applyPrefs(): void {
   if (autostartAvailable()) {
+    // Windows passes the argument; on macOS a start at login is told by the system
     app.setLoginItemSettings({ openAtLogin: prefs.autostart, args: [HIDDEN] });
   }
   globalShortcut.unregister(SHORTCUT);
@@ -327,27 +377,41 @@ handle('prefs:set', async (key: unknown, value: unknown): Promise<DesktopPrefsVi
   if (isPagePref(key, value)) {
     prefs = { ...prefs, [key]: value };
     applyPrefs();
-    await savePrefs(prefsFile, prefs).catch(() => undefined);
+    await onDisk(() => savePrefs(prefsFile, prefs)).catch(() => undefined);
   }
   return prefsView();
 }, null as unknown as DesktopPrefsView);
 
 // spec: brief/client-app.md#носители-и-возможности — a message, a card or the end of a turn while the window is away
+/** notifications shown and not clicked yet: a collected one loses its click on Windows */
+const notices = new Set<Notification>();
+let lastNotice = 0;
 listen('system:notify', (n) => {
-  if (!prefs.notifications || !Notification.isSupported() || (window?.isVisible() === true && window.isFocused())) {
+  const now = Date.now();
+  if (!prefs.notifications || !Notification.isSupported() || (window?.isVisible() === true && window.isFocused()) || now - lastNotice < NOTICE_EVERY || account === null) {
     return;
   }
+  lastNotice = now;
+  const of = account.id;
   const o = typeof n === 'object' && n !== null ? n as Record<string, unknown> : {};
   const chat = typeof o.chat === 'string' && CHAT.test(o.chat) ? o.chat : null;
   const title = typeof o.title === 'string' ? o.title.slice(0, 100) : '';
   const body = typeof o.body === 'string' ? o.body.slice(0, 200) : '';
   const notice = new Notification({ title: title === '' ? 'Mercurius' : title, body, icon });
   notice.on('click', () => {
+    notices.delete(notice);
     bringBack();
-    if (chat !== null) {
+    // a chat of the agent the notice came from: after a switch it names nothing here
+    if (chat !== null && account?.id === of) {
       window?.webContents.send('open-chat', chat);
     }
   });
+  notice.on('close', () => notices.delete(notice));
+  notices.add(notice);
+  while (notices.size > 20) {
+    const [oldest] = notices;
+    notices.delete(oldest!);
+  }
   notice.show();
 });
 
@@ -379,11 +443,8 @@ function updateTray(): void {
       checked: account?.id === a.id,
       click: () => {
         bringBack();
-        void selectAgent(a.id).then((ok) => {
-          if (ok) {
-            window?.webContents.send('agent-changed');
-          }
-        });
+        // the page ends its session first and then asks for the switch: nothing of one agent lands in another's store
+        window?.webContents.send('select-agent', a.id);
       },
     })),
     ...(agents.items.length > 0 ? [{ type: 'separator' as const }] : []),
@@ -417,7 +478,7 @@ function rememberBounds(): void {
     }
     const b = window.getNormalBounds();
     prefs = { ...prefs, bounds: { ...b, maximized: window.isMaximized() } };
-    void savePrefs(prefsFile, prefs).catch(() => undefined);
+    void onDisk(() => savePrefs(prefsFile, prefs)).catch(() => undefined);
   }, 500);
 }
 
@@ -505,6 +566,14 @@ if (!app.requestSingleInstanceLock()) {
       wc === window?.webContents && microphoneOnly(permission, { requestingUrl: origin, ...details }, pageUrl));
     prefs = await loadPrefs(prefsFile);
     agents = await accounts.load();
+    // what was kept of agents this computer no longer knows (forgotten in a crash, a key that cannot be read) goes
+    void readdir(offlineRoot).then(async (names) => {
+      for (const name of names) {
+        if (!agents.items.some(a => a.id === name)) {
+          await rm(join(offlineRoot, name), { recursive: true, force: true }).catch(() => undefined);
+        }
+      }
+    }, () => undefined);
     const current = agents.items.find(a => a.id === agents.current) ?? null;
     const usable = current !== null && validServerKey(current.serverKey) && current.key.startsWith('-----BEGIN');
     try {
@@ -518,7 +587,8 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
     applyPrefs();
     // started with the system: in the tray, without the window
-    createWindow(!(process.argv.includes(HIDDEN) && tray !== null));
+    const hidden = process.argv.includes(HIDDEN) || (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
+    createWindow(!(hidden && tray !== null));
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
         createWindow(true);

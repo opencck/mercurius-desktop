@@ -22,10 +22,14 @@ const bridge: Bridge = {
   selectAgent: (id) => ipcRenderer.invoke('agents:select', String(id)),
   addAgent: () => ipcRenderer.invoke('agents:add'),
   forgetAgent: (id) => ipcRenderer.invoke('agents:forget', String(id)),
-  onAgentChanged: (fn) => {
-    const h = () => fn();
-    ipcRenderer.on('agent-changed', h);
-    return () => { ipcRenderer.removeListener('agent-changed', h); };
+  onSelectAgent: (fn) => {
+    const h = (_e: IpcRendererEvent, id: unknown) => {
+      if (typeof id === 'string') {
+        fn(id);
+      }
+    };
+    ipcRenderer.on('select-agent', h);
+    return () => { ipcRenderer.removeListener('select-agent', h); };
   },
 
   newKey: (server) => ipcRenderer.invoke('login:newKey', String(server)),
