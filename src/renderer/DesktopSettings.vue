@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import UButton from '@nuxt/ui/components/Button.vue';
 import USwitch from '@nuxt/ui/components/Switch.vue';
 import { t } from '@opencck/mercurius-ui';
 import type { Bridge, DesktopPrefs, DesktopPrefsView } from '../shared/bridge.js';
@@ -16,6 +17,7 @@ const rows: Row[] = [
   { key: 'closeToTray', available: 'tray' },
   { key: 'autostart', available: 'autostart' },
   { key: 'shortcut', available: 'shortcut' },
+  { key: 'updates', available: 'updates' },
 ];
 
 async function set(key: keyof DesktopPrefs, value: boolean): Promise<void> {
@@ -35,5 +37,10 @@ onMounted(async () => {
         :label="t('desktop.' + row.key)" :data-pref="row.key" @update:model-value="set(row.key, $event)"
       />
     </template>
+    <div v-if="prefs.newer !== null" class="flex items-center gap-2 text-sm" data-newer>
+      <span class="flex-1">{{ t('desktop.newer') }} {{ prefs.newer }} ({{ prefs.version }})</span>
+      <UButton size="xs" color="primary" variant="soft" icon="i-lucide-external-link" @click="bridge.openRelease()">{{ t('desktop.openRelease') }}</UButton>
+    </div>
+    <p class="text-xs text-muted">Mercurius {{ prefs.version }}</p>
   </div>
 </template>

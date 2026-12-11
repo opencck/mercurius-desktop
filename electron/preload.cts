@@ -51,6 +51,7 @@ const bridge: Bridge = {
   saveFile: (path, name) => ipcRenderer.invoke('file:save', String(path), String(name)),
   showSaved: (id) => { ipcRenderer.send('file:show', Number(id)); },
 
+  openRelease: () => { ipcRenderer.send('update:open'); },
   machine: () => ipcRenderer.invoke('machine:get'),
   onMachine: (fn) => {
     const h = (_e: IpcRendererEvent, view: MachineView) => fn(view);

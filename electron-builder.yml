@@ -1,0 +1,53 @@
+# Installers of the desktop client: the same six targets as the machine client (Windows, Linux, macOS × x64, arm64).
+# The machine client of each processor comes from resources/bin/<arch>, checked against connect.json at the build
+# (build/connect.mjs --release). Not signed yet: the release carries SHA256SUMS and the provenance of the build.
+# spec: brief/client-app.md#выпуск-клиента-для-рабочего-стола (main repository)
+# ref: references/hermes-agent/apps/desktop/electron-builder.config.cjs@e96221fa:L84-L87, L111-L114, L278-L288 — the
+#      name of the artifacts, the folder and files, Linux; no publish feed here (no updater), no MSIX or store build
+appId: com.github.opencck.mercurius-desktop
+productName: Mercurius
+copyright: MIT, opencck
+directories:
+  output: release
+  buildResources: resources
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+extraResources:
+  - from: resources/bin/${arch}
+    to: bin
+  - from: resources/icon.png
+    to: icon.png
+asar: true
+# the installer names the system and the processor the way the release lists them
+artifactName: mercurius-desktop-${version}-${os}-${arch}.${ext}
+publish: null
+win:
+  icon: resources/icon-512.png
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+linux:
+  icon: resources/icon-512.png
+  category: Network;Chat
+  maintainer: opencck
+  target:
+    - target: AppImage
+      arch: [x64, arm64]
+    - target: deb
+      arch: [x64, arm64]
+mac:
+  icon: resources/icon-512.png
+  category: public.app-category.productivity
+  # no certificate: an ad-hoc signature, without which an arm64 app does not start at all; macOS still asks the person
+  # to open it the first time (Gatekeeper)
+  identity: '-'
+  target:
+    - target: dmg
+      arch: [x64, arm64]

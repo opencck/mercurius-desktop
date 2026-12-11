@@ -87,7 +87,18 @@ Node.js 22.12 or newer.
 npm ci
 npm start        # build and run
 npm run check    # type checks, ESLint and tests
+npm run connect  # the machine client for this computer from ../connect (needs Go)
+npm run dist     # an installer for this system into release/
 ```
+
+**Releases.** A tag `v<version>` (the version of `package.json`) builds the installers for Windows (NSIS), Linux
+(AppImage, deb) and macOS (dmg), x64 and arm64, with the machine client of the release pinned in `connect.json`
+(checked by its SHA-256), and publishes them with `SHA256SUMS` and the provenance of the build
+(`gh attestation verify --repo opencck/mercurius-desktop <file>`). The installers are not signed yet: Windows
+SmartScreen and macOS Gatekeeper ask before the first start.
+
+**Updates.** Once a day the app asks the releases of this repository whether a newer version is out and offers it in
+the settings and the tray; you download and install it yourself. It can be switched off in the settings.
 
 ## License
 

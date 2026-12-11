@@ -1,7 +1,8 @@
 // Where the client keeps the address of the agent and the key: one file, the key encrypted by the system
 // (Electron safeStorage: DPAPI, Keychain, libsecret). Without system encryption the key is not written at all —
 // the person signs in again next time (plan Б51).
-import { readFile, rm, writeFile, rename } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { replaceFile } from './disk.js';
 
 export interface Cipher {
   available(): boolean;
@@ -48,7 +49,7 @@ export class Keystore {
     const body = JSON.stringify({ server, key: this.cipher.encrypt(key).toString('base64'), serverKey });
     const tmp = this.file + '.tmp';
     await writeFile(tmp, body, { mode: 0o600 });
-    await rename(tmp, this.file);
+    await replaceFile(tmp, this.file);
     return true;
   }
 

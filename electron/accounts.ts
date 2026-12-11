@@ -4,7 +4,8 @@
 // earlier version is read once and moved here.
 // spec: brief/client-app.md#носители-и-возможности (main repository) — several agents (В9)
 import { randomBytes } from 'node:crypto';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { replaceFile } from './disk.js';
 import type { Cipher } from './keystore.js';
 import { Keystore } from './keystore.js';
 
@@ -79,7 +80,7 @@ export class Accounts {
     });
     const tmp = this.file + '.tmp';
     await writeFile(tmp, body, { mode: 0o600 });
-    await rename(tmp, this.file);
+    await replaceFile(tmp, this.file);
     return true;
   }
 

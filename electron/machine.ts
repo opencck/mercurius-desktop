@@ -6,7 +6,8 @@
 // spec: brief/connections.md#рабочий-каталог-машины (main repository)
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { replaceFile } from './disk.js';
 import { join } from 'node:path';
 import type { MachineChange, MachineEvent, MachinePolicy, MachineView } from '../src/shared/bridge.js';
 
@@ -197,7 +198,7 @@ export class Machine {
     return this.onDisk(async () => {
       await mkdir(this.host.home, { recursive: true, mode: 0o700 });
       await writeFile(this.settingsFile() + '.tmp', JSON.stringify(this.settings), { mode: 0o600 });
-      await rename(this.settingsFile() + '.tmp', this.settingsFile());
+      await replaceFile(this.settingsFile() + '.tmp', this.settingsFile());
     });
   }
 
@@ -405,7 +406,7 @@ export class Machine {
     await this.onDisk(async () => {
       await mkdir(this.host.home, { recursive: true, mode: 0o700 });
       await writeFile(this.policyPath() + '.tmp', policyFile(policy), { mode: 0o600 });
-      await rename(this.policyPath() + '.tmp', this.policyPath());
+      await replaceFile(this.policyPath() + '.tmp', this.policyPath());
     });
     await this.saveSettings();
     if (this.child !== null) {

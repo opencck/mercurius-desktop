@@ -57,7 +57,16 @@
 npm ci
 npm start        # 构建并运行
 npm run check    # 类型检查、ESLint 和测试
+npm run connect  # 从 ../connect 为这台电脑构建机器客户端（需要 Go）
+npm run dist     # 为当前系统构建安装包到 release/
 ```
+
+**发布。** 标签 `v<版本>`（即 `package.json` 中的版本）会构建 Windows（NSIS）、Linux（AppImage、deb）和 macOS（dmg）的
+x64 与 arm64 安装包，内含 `connect.json` 固定的机器客户端发布版本（按 SHA-256 校验），并连同 `SHA256SUMS` 和构建来源证明
+（`gh attestation verify --repo opencck/mercurius-desktop <文件>`）一起发布。安装包暂未签名：首次启动前 Windows
+SmartScreen 和 macOS Gatekeeper 会询问。
+
+**更新。** 应用每天询问一次本仓库的发布是否有新版本，并在设置和托盘中提示；由你自己下载安装。可在设置中关闭。
 
 ## 许可证
 

@@ -24,9 +24,13 @@ export type AgentView = { id: string; title: string; server: string };
 export type AgentsView = { items: AgentView[]; current: string | null };
 
 /** Settings of this computer the page shows and changes. */
-export type DesktopPrefs = { closeToTray: boolean; autostart: boolean; shortcut: boolean; notifications: boolean };
-/** What this system offers of them. */
-export type DesktopPrefsView = DesktopPrefs & { available: { tray: boolean; autostart: boolean; shortcut: boolean; notifications: boolean; encrypted: boolean } };
+export type DesktopPrefs = { closeToTray: boolean; autostart: boolean; shortcut: boolean; notifications: boolean; updates: boolean };
+/** What this system offers of them; the version of the app and a newer one, if the releases have it. */
+export type DesktopPrefsView = DesktopPrefs & {
+  available: { tray: boolean; autostart: boolean; shortcut: boolean; notifications: boolean; encrypted: boolean; updates: boolean };
+  version: string;
+  newer: string | null;
+};
 
 /** A notification of the system: the window is not in front. */
 export type SystemNotice = { title: string; body: string; chat: string };
@@ -106,6 +110,8 @@ export interface Bridge {
 
   // the system (В12)
   prefs(): Promise<DesktopPrefsView>;
+  /** opens the page of the newer release in the browser of the system (the person installs it) */
+  openRelease(): void;
   setPref(key: keyof DesktopPrefs, value: boolean): Promise<DesktopPrefsView>;
   notify(notice: SystemNotice): void;
   /** the person clicked a notification: the chat to open */

@@ -25,6 +25,7 @@ import { LinkHub } from './links.js';
 import { loginFetch } from './login.js';
 import { OfflineFiles } from './offline-store.js';
 import { changed, Machine, widens } from './machine.js';
+import { EVERY, latest, newer, type Release } from './update.js';
 import { microphoneOnly } from './permissions.js';
 import { isPagePref, loadPrefs, placeOf, savePrefs, type Prefs } from './prefs.js';
 import type { AccountView, AgentsView, DesktopPrefsView, MachineChange, MachineView, SaveResult, SignInResult } from '../src/shared/bridge.js';
@@ -42,7 +43,8 @@ const NOTICE_EVERY = 1500;
 const here = import.meta.dirname;
 const page = join(here, '..', 'dist', 'index.html');
 const pageUrl = pathToFileURL(page).href;
-const icon = join(here, '..', 'resources', 'icon.png');
+// in an installed app next to the resources (extraResources), in development in the folder of the repository
+const icon = [join(process.resourcesPath ?? '', 'icon.png'), join(here, '..', 'resources', 'icon.png')].find(p => existsSync(p)) ?? join(here, '..', 'resources', 'icon.png');
 const userData = app.getPath('userData');
 
 let window: BrowserWindow | null = null;
@@ -77,7 +79,7 @@ const offlineRoot = join(userData, 'offline');
 // --- the access of the agent to this computer: the bundled machine client, its own folder
 // spec: brief/client-app.md#доступ-агента-к-устройству-из-клиента
 const connectName = process.platform === 'win32' ? 'mercurius-connect.exe' : 'mercurius-connect';
-const connectBinary = [join(process.resourcesPath ?? '', 'bin', connectName), join(here, '..', 'resources', 'bin', connectName)].find(p => existsSync(p)) ?? null;
+const connectBinary = [join(process.resourcesPath ?? '', 'bin', connectName), join(here, '..', 'resources', 'bin', process.arch, connectName)].find(p => existsSync(p)) ?? null;
 let overlay: BrowserWindow | null = null;
 const machine = new Machine({
   binary: connectBinary,
@@ -519,10 +521,63 @@ const autostartAvailable = (): boolean => process.platform === 'win32' || proces
 
 function prefsView(): DesktopPrefsView {
   return {
-    closeToTray: prefs.closeToTray, autostart: prefs.autostart, shortcut: prefs.shortcut, notifications: prefs.notifications,
-    available: { tray: tray !== null, autostart: autostartAvailable(), shortcut: true, notifications: Notification.isSupported(), encrypted: cipher.available() },
+    closeToTray: prefs.closeToTray, autostart: prefs.autostart, shortcut: prefs.shortcut, notifications: prefs.notifications, updates: prefs.updates,
+    available: {
+      tray: tray !== null, autostart: autostartAvailable(), shortcut: true, notifications: Notification.isSupported(), encrypted: cipher.available(),
+      // a build from the folder of the repository has no release to compare with
+      updates: app.isPackaged,
+    },
+    version: app.getVersion(),
+    newer: release?.version ?? null,
   };
 }
+
+// --- a newer version: asked of the releases once a day, offered in the settings and the tray, never installed here
+// spec: brief/client-app.md#выпуск-клиента-для-рабочего-стола
+let release: Release | null = null;
+let releaseTimer: ReturnType<typeof setInterval> | null = null;
+
+async function checkRelease(): Promise<void> {
+  if (!prefs.updates || !app.isPackaged) {
+    return;
+  }
+  const found = await latest();
+  const offered = found !== null && newer(app.getVersion(), found.version) ? found : null;
+  if (offered?.version !== release?.version) {
+    release = offered;
+    updateTray();
+    if (offered !== null && prefs.notifications && Notification.isSupported()) {
+      const notice = new Notification({
+        title: 'Mercurius',
+        body: (ru() ? 'Вышла версия ' : 'Version ') + offered.version + (ru() ? ' — откройте страницу выпуска в настройках или в трее.' : ' is out: open the page of the release in the settings or the tray.'),
+        icon,
+      });
+      notice.on('click', () => openRelease());
+      notice.show();
+    }
+  }
+}
+
+function watchReleases(): void {
+  if (releaseTimer !== null) {
+    clearInterval(releaseTimer);
+    releaseTimer = null;
+  }
+  if (prefs.updates && app.isPackaged) {
+    void checkRelease();
+    releaseTimer = setInterval(() => void checkRelease(), EVERY);
+  } else {
+    release = null;
+  }
+}
+
+/** The page of the release, built from its tag: the person downloads and installs it themselves. */
+function openRelease(): void {
+  if (release !== null) {
+    void shell.openExternal(release.url);
+  }
+}
+listen('update:open', () => openRelease());
 
 function applyPrefs(): void {
   if (autostartAvailable()) {
@@ -546,6 +601,9 @@ handle('prefs:set', async (key: unknown, value: unknown): Promise<DesktopPrefsVi
   if (isPagePref(key, value)) {
     prefs = { ...prefs, [key]: value };
     applyPrefs();
+    if (key === 'updates') {
+      watchReleases();
+    }
     await onDisk(() => savePrefs(prefsFile, prefs)).catch(() => undefined);
   }
   return prefsView();
@@ -618,6 +676,7 @@ function updateTray(): void {
     })),
     ...(agents.items.length > 0 ? [{ type: 'separator' as const }] : []),
     ...machineItems(),
+    ...(release === null ? [] : [{ label: (ru() ? 'Вышла версия ' : 'Version out: ') + release.version, click: () => openRelease() }, { type: 'separator' as const }]),
     { label: 'Quit', click: () => { quitting = true; app.quit(); } },
   ];
   tray.setContextMenu(Menu.buildFromTemplate(items));
@@ -787,6 +846,7 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
     applyPrefs();
     machine.resume();
+    watchReleases();
     // started with the system: in the tray, without the window
     const hidden = process.argv.includes(HIDDEN) || (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
     createWindow(!(hidden && tray !== null));

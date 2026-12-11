@@ -3,7 +3,8 @@
 // nothing is kept. Signing out of an agent and a refused device wipe its folder.
 // spec: brief/client-app.md#работа-без-сети (main repository) — on the desktop encrypted through the system
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { replaceFile } from './disk.js';
 import { join } from 'node:path';
 import type { Cipher } from './keystore.js';
 
@@ -74,7 +75,7 @@ export class OfflineFiles {
         return;
       }
       await writeFile(file + '.tmp', this.cipher.encrypt(text), { mode: 0o600 });
-      await rename(file + '.tmp', file);
+      await replaceFile(file + '.tmp', file);
     });
   }
 

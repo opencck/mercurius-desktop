@@ -1,0 +1,75 @@
+name: Release
+
+# A tag v* builds the installers — one job per system, both processors in it — then writes SHA256SUMS, attests the
+# provenance of the build and publishes a release. The tag is set by the owner: publishing is not part of an ordinary
+# push. The machine client inside comes from the release pinned in connect.json, checked by its SHA-256.
+# spec: brief/client-app.md#выпуск-клиента-для-рабочего-стола (main repository)
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { runner: windows-latest, os: windows, flag: --win }
+          - { runner: ubuntu-latest, os: linux, flag: --linux }
+          - { runner: macos-latest, os: darwin, flag: --mac }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: The version of the tag is the version of the app
+        shell: bash
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm run check
+      - run: node build/connect.mjs --release ${{ matrix.os }} x64 arm64
+      - run: npm run build
+      - run: npx electron-builder ${{ matrix.flag }} --x64 --arm64 --publish never
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            release/mercurius-desktop-*.exe
+            release/mercurius-desktop-*.AppImage
+            release/mercurius-desktop-*.deb
+            release/mercurius-desktop-*.dmg
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installers-*
+          merge-multiple: true
+          path: dist
+      - run: cd dist && sha256sum mercurius-desktop-* > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/mercurius-desktop-*
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME"
+          --notes "Installers for Windows, Linux and macOS (x64, arm64), SHA256SUMS and build provenance
+          (gh attestation verify --repo $GITHUB_REPOSITORY). Not signed yet: Windows and macOS ask before the first start."
