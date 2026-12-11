@@ -12,6 +12,7 @@ import { fetchImage, putUpload } from './files.js';
 import { generateKey } from './identity.js';
 import { Keystore, type Account } from './keystore.js';
 import { LinkHub } from './links.js';
+import { microphoneOnly } from './permissions.js';
 import type { AccountView, SignInResult } from '../src/shared/bridge.js';
 
 const MAX_LINE = 2_000;
@@ -212,8 +213,13 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.enableSandbox();
   void app.whenReady().then(async () => {
-    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-    session.defaultSession.setPermissionCheckHandler(() => false);
+    // spec: brief/client-app.md#голос-в-клиентском-приложении — the microphone, and only it, for the app's own page
+    //       (the person still pressed the record button); every other permission and every other page — no
+    session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+      callback(wc === window?.webContents && microphoneOnly(permission, details, pageUrl));
+    });
+    session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) =>
+      wc === window?.webContents && microphoneOnly(permission, { requestingUrl: origin, ...details }, pageUrl));
     const saved = await keystore.load();
     if (saved !== null) {
       try {

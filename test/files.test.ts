@@ -23,6 +23,15 @@ describe('pictures fetched by the main process', () => {
     expect(asked).toEqual(['https://svg' + T, 'https://big' + T, 'https://a' + T]);
   });
 
+  it('fetches a sound of a voice message up to the bound of an upload', async () => {
+    const fetchFn = ((url: string) => {
+      const length = url.includes('big') ? String(MAX_UPLOAD + 1) : String(MAX_IMAGE + 1);
+      return Promise.resolve(new Response(new Uint8Array([1]), { headers: { 'content-type': 'audio/webm;codecs=opus', 'content-length': length } }));
+    }) as unknown as typeof fetch;
+    expect(await fetchImage('https://a', T, fetchFn)).toEqual({ type: 'audio/webm', bytes: new Uint8Array([1]) });
+    expect(await fetchImage('https://big', T, fetchFn)).toBeNull();
+  });
+
   it('gives nothing when the fetch fails', async () => {
     const failing = (() => Promise.reject(new Error('down'))) as unknown as typeof fetch;
     expect(await fetchImage('https://a', T, failing)).toBeNull();
