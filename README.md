@@ -43,6 +43,14 @@ bot.
 
 These are in the settings menu, under language and theme.
 
+**Agent access to this computer** (the monitor button in the header): connect this computer with one button — the
+client asks the agent for a code and shows the address, the key and what will be allowed before it joins. Then choose
+the folder of work, a folder for each project, folders for files, shells, network and the screen; anything that gives
+the agent more is confirmed in a system dialog. While the agent is connected a banner and the tray say so, a strip
+over the screen shows while it uses the mouse and keyboard, and the journal lists every command, file and connection.
+Pause and «Switch off now» are in the panel and the tray. It is the same `mercurius-connect` as by hand, in its own
+folder.
+
 ## What it shows
 
 - **Private chat** — your messages and the agent's answers as they are written, the steps of its work, buttons of its
