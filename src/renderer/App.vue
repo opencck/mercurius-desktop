@@ -4,7 +4,7 @@ import UApp from '@nuxt/ui/components/App.vue';
 import UAlert from '@nuxt/ui/components/Alert.vue';
 import { AppShell, CAPABILITIES, ChatScreen, LinkConfirm, SignIn, t, useLinkConfirm, useSettings } from '@opencck/mercurius-ui';
 import type { ViewKind } from '@opencck/mercurius-ui';
-import { createImages, createSession, type Session } from '@opencck/mercurius-ui/app';
+import { clearDrafts, createImages, createSession, type Session } from '@opencck/mercurius-ui/app';
 import { DESKTOP_CAPABILITIES } from './capabilities.js';
 import { bridgeFetch, bridgePut } from './files.js';
 import { ipcDial } from './ipc-dial.js';
@@ -59,6 +59,8 @@ function end(why = ''): void {
   session.value?.stop();
   session.value = null;
   images.clear();
+  // drafts stay with the person who wrote them: the next one on this device does not read them
+  clearDrafts();
   signedIn.value = false;
   waiting.value = false;
   signInNotice.value = why;
