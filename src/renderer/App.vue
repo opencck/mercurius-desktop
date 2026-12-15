@@ -10,7 +10,7 @@ import {
 import type { ShellMode } from '@opencck/mercurius-ui';
 import { clearDrafts, createImages, createSession, type OfflineStore, type Session } from '@opencck/mercurius-ui/app';
 import type { FileRef } from '@opencck/mercurius-ui/protocol';
-import type { Capabilities } from '@opencck/mercurius-ui/carrier';
+import { CARRIER_EDIT, type Capabilities } from '@opencck/mercurius-ui/carrier';
 import BotSignIn from './BotSignIn.vue';
 import DesktopSettings from './DesktopSettings.vue';
 import MachinePanel from './MachinePanel.vue';
@@ -29,6 +29,14 @@ const bridge = window.mercurius;
 const settings = useSettings();
 const capabilities = ref<Capabilities>(desktopCapabilities(null));
 provide(CAPABILITIES, capabilities);
+// spec: brief/client-app.md#вид-чат (main repository) — the menu of the right button asks the main process to copy, paste,
+//      put a word of the spelling, copy a picture; the main process takes it only right after its own menu event
+provide(CARRIER_EDIT, {
+  edit: (command) => bridge.edit(command),
+  replaceMisspelling: (word) => bridge.replaceMisspelling(word),
+  copyImage: () => bridge.copyImage(),
+  onSpelling: (fn) => bridge.onSpelling(fn),
+});
 
 const signedIn = ref(false);
 const remembered = ref(true);
@@ -233,7 +241,7 @@ onUnmounted(() => {
         </p>
       </SignIn>
     </AppShell>
-    <AppShell v-else :server="server" :state="shellState" :mode="mode" @sign-out="signOut" @update:mode="setMode">
+    <AppShell v-else :server="server" :state="shellState" :mode="mode" :session="session" :open-link="openLink" @sign-out="signOut" @update:mode="setMode">
       <template #agent>
         <AgentMenu :agents="agentList" :current="currentAgent" @select="select" @add="addAgent" @forget="forgetAgent" />
         <UButton
