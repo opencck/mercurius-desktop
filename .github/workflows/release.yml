@@ -1,8 +1,9 @@
 name: Release
 
 # A tag v* builds the installers — one job per system, both processors in it — then writes SHA256SUMS, attests the
-# provenance of the build and publishes a release. The tag is set by the owner: publishing is not part of an ordinary
-# push. The machine client inside comes from the release pinned in connect.json, checked by its SHA-256.
+# provenance of the build and publishes a release; latest*.yml and the blockmaps are the feed of the updater of the
+# app. The tag is set by the owner: publishing is not part of an ordinary push. The machine client inside comes from
+# the release pinned in connect.json, checked by its SHA-256.
 # spec: brief/client-app.md#выпуск-клиента-для-рабочего-стола (main repository)
 on:
   push:
@@ -47,6 +48,8 @@ jobs:
             release/mercurius-desktop-*.AppImage
             release/mercurius-desktop-*.deb
             release/mercurius-desktop-*.dmg
+            release/mercurius-desktop-*.blockmap
+            release/latest*.yml
 
   publish:
     needs: build

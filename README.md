@@ -98,7 +98,10 @@ npm run dist     # an installer for this system into release/
 SmartScreen and macOS Gatekeeper ask before the first start.
 
 **Updates.** Once a day the app asks the releases of this repository whether a newer version is out and offers it in
-the settings and the tray; you download and install it yourself. It can be switched off in the settings.
+a notification, the settings and the tray. On Windows and in the Linux AppImage and deb, «Update» downloads it from the
+release, checks it and restarts the app into it (the deb asks for the password of the system); nothing is installed
+until you say so. On macOS the app opens the page of the release, and you install it yourself: an app without a
+certificate cannot update itself there. Version 0.1.0 only offers the page. It can be switched off in the settings.
 
 ## License
 

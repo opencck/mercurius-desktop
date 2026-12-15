@@ -1,9 +1,13 @@
 // A newer version of the desktop client: asked of the releases of its repository (a fixed address, never one a server
-// names) at most once a day, and only offered — the person opens the page of the release and installs it. Nothing is
-// downloaded or installed by itself.
+// names) at most once a day and offered to the person. Where the updater can install it — the Windows installer, the
+// AppImage, the deb — the app installs it when the person says so; elsewhere the person opens the page of the
+// release. Nothing is downloaded or installed without the person.
 // spec: brief/client-app.md#выпуск-клиента-для-рабочего-стола (main repository)
 // ref: references/hermes-agent/apps/desktop/electron-builder.config.cjs@e96221fa:L89-L101 (publish) — hermes feeds
-//      electron-updater, which downloads and installs; here only the version is asked and offered to the person
+//      electron-updater from the releases; here too, with the repository fixed in the build
+// ref: references/hermes-agent/apps/desktop/electron/updater/mac.ts@e96221fa:L39-L41, L83-L96 — the version of the
+//      feed must be the one offered, then download, verify and quitAndInstall; macOS is left out here: Squirrel takes
+//      only a signed app, and this one has an ad-hoc signature
 
 export const REPOSITORY = 'opencck/mercurius-desktop';
 const LATEST = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;
@@ -60,4 +64,25 @@ export async function latest(fetcher: typeof fetch = fetch): Promise<Release | n
   } catch {
     return null;
   }
+}
+
+export type UpdateWay = 'install' | 'page';
+
+/**
+ * How this build takes a newer version: the updater installs it (the Windows installer; on Linux the AppImage, the
+ * environment names its file, or the deb, the build marks it in resources/package-type), or the person opens the page.
+ */
+export function updateWay(platform: NodeJS.Platform, env: Record<string, string | undefined>, packageType: string | null): UpdateWay {
+  if (platform === 'win32') {
+    return 'install';
+  }
+  if (platform === 'linux' && ((env.APPIMAGE ?? '') !== '' || packageType === 'deb')) {
+    return 'install';
+  }
+  return 'page';
+}
+
+/** Whether the version the updater found (1.2.3) is the release the person agreed to (v1.2.3). */
+export function sameRelease(offered: Release | null, found: string): boolean {
+  return offered !== null && offered.version === 'v' + found;
 }

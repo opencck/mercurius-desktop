@@ -30,6 +30,10 @@ export type DesktopPrefsView = DesktopPrefs & {
   available: { tray: boolean; autostart: boolean; shortcut: boolean; notifications: boolean; encrypted: boolean; updates: boolean };
   version: string;
   newer: string | null;
+  /** the app installs the newer version itself (otherwise the person opens the page of the release) */
+  install: boolean;
+  /** the download of the agreed version: its percent, or failed; null — none */
+  installing: number | 'failed' | null;
 };
 
 /** A notification of the system: the window is not in front. */
@@ -112,6 +116,10 @@ export interface Bridge {
   prefs(): Promise<DesktopPrefsView>;
   /** opens the page of the newer release in the browser of the system (the person installs it) */
   openRelease(): void;
+  /** asks the person and installs the newer version where the app can; elsewhere opens its page */
+  installRelease(): void;
+  /** the settings or the state of an update changed */
+  onPrefs(fn: (view: DesktopPrefsView) => void): () => void;
   setPref(key: keyof DesktopPrefs, value: boolean): Promise<DesktopPrefsView>;
   notify(notice: SystemNotice): void;
   /** the person clicked a notification: the chat to open */

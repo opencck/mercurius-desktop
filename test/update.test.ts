@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { latest, newer, releaseOf } from '../electron/update.js';
+import { latest, newer, releaseOf, sameRelease, updateWay } from '../electron/update.js';
 
 describe('a newer version of the desktop client', () => {
   it('compares versions by their numbers', () => {
@@ -28,5 +28,20 @@ describe('a newer version of the desktop client', () => {
     expect(asked).toEqual(['https://api.github.com/repos/opencck/mercurius-desktop/releases/latest']);
     expect(await latest(ok({ message: 'Not Found' }, 404))).toBeNull();
     expect(await latest(() => Promise.reject(new Error('offline')))).toBeNull();
+  });
+
+  it('installs itself where the updater can, and opens the page elsewhere', () => {
+    expect(updateWay('win32', {}, null)).toBe('install');
+    expect(updateWay('linux', { APPIMAGE: '/home/a/Mercurius.AppImage' }, null)).toBe('install');
+    expect(updateWay('linux', {}, 'deb')).toBe('install');
+    expect(updateWay('linux', {}, null)).toBe('page');
+    // an ad-hoc signature: the updater of macOS refuses it
+    expect(updateWay('darwin', {}, null)).toBe('page');
+  });
+
+  it('installs only the version it offered', () => {
+    expect(sameRelease({ version: 'v0.2.0', url: '' }, '0.2.0')).toBe(true);
+    expect(sameRelease({ version: 'v0.2.0', url: '' }, '0.3.0')).toBe(false);
+    expect(sameRelease(null, '0.2.0')).toBe(false);
   });
 });

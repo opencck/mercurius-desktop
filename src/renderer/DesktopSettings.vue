@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import UButton from '@nuxt/ui/components/Button.vue';
 import USwitch from '@nuxt/ui/components/Switch.vue';
 import { t } from '@opencck/mercurius-ui';
@@ -24,9 +24,12 @@ async function set(key: keyof DesktopPrefs, value: boolean): Promise<void> {
   prefs.value = await props.bridge.setPref(key, value);
 }
 
+let off: (() => void) | null = null;
 onMounted(async () => {
+  off = props.bridge.onPrefs((view) => { prefs.value = view; });
   prefs.value = await props.bridge.prefs();
 });
+onBeforeUnmount(() => off?.());
 </script>
 
 <template>
@@ -37,9 +40,24 @@ onMounted(async () => {
         :label="t('desktop.' + row.key)" :data-pref="row.key" @update:model-value="set(row.key, $event)"
       />
     </template>
-    <div v-if="prefs.newer !== null" class="flex items-center gap-2 text-sm" data-newer>
+    <div v-if="prefs.newer !== null" class="flex flex-wrap items-center gap-2 text-sm" data-newer>
       <span class="flex-1">{{ t('desktop.newer') }} {{ prefs.newer }} ({{ prefs.version }})</span>
-      <UButton size="xs" color="primary" variant="soft" icon="i-lucide-external-link" @click="bridge.openRelease()">{{ t('desktop.openRelease') }}</UButton>
+      <span v-if="typeof prefs.installing === 'number'" class="text-muted" data-installing>{{ t('desktop.downloading') }} {{ prefs.installing }}%</span>
+      <template v-else>
+        <span v-if="prefs.installing === 'failed'" class="text-error" data-install-failed>{{ t('desktop.updateFailed') }}</span>
+        <UButton
+          v-if="prefs.install" size="xs" color="primary" variant="soft" icon="i-lucide-download" data-install
+          @click="bridge.installRelease()"
+        >
+          {{ t('desktop.install') }}
+        </UButton>
+        <UButton
+          v-if="!prefs.install || prefs.installing === 'failed'" size="xs" color="neutral" variant="soft" icon="i-lucide-external-link"
+          @click="bridge.openRelease()"
+        >
+          {{ t('desktop.openRelease') }}
+        </UButton>
+      </template>
     </div>
     <p class="text-xs text-muted">Mercurius {{ prefs.version }}</p>
   </div>

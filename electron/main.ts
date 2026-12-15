@@ -9,7 +9,7 @@ import {
   type IpcMainEvent, type IpcMainInvokeEvent,
 } from 'electron';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -25,7 +25,8 @@ import { LinkHub } from './links.js';
 import { loginFetch } from './login.js';
 import { OfflineFiles } from './offline-store.js';
 import { changed, Machine, widens } from './machine.js';
-import { EVERY, latest, newer, type Release } from './update.js';
+import updater from 'electron-updater';
+import { EVERY, latest, newer, sameRelease, updateWay, type Release, type UpdateWay } from './update.js';
 import { microphoneOnly } from './permissions.js';
 import { EditGate, isEditCommand, spellingOf } from './edit.js';
 import { isPagePref, loadPrefs, placeOf, savePrefs, type Prefs } from './prefs.js';
@@ -530,12 +531,22 @@ function prefsView(): DesktopPrefsView {
     },
     version: app.getVersion(),
     newer: release?.version ?? null,
+    install: updateWayHere() === 'install',
+    installing,
   };
 }
 
-// --- a newer version: asked of the releases once a day, offered in the settings and the tray, never installed here
+/** The settings and the state of an update changed: the page shows them again. */
+function pushPrefs(): void {
+  window?.webContents.send('prefs', prefsView());
+}
+
+// --- a newer version: asked of the releases once a day, offered in the settings, the tray and a notification; installed
+// only when the person says so
 // spec: brief/client-app.md#выпуск-клиента-для-рабочего-стола
 let release: Release | null = null;
+/** the download of the agreed version: its percent, or failed; null — none */
+let installing: number | 'failed' | null = null;
 let releaseTimer: ReturnType<typeof setInterval> | null = null;
 
 async function checkRelease(): Promise<void> {
@@ -550,12 +561,13 @@ async function checkRelease(): Promise<void> {
     if (offered !== null && prefs.notifications && Notification.isSupported()) {
       const notice = new Notification({
         title: 'Mercurius',
-        body: (ru() ? 'Вышла версия ' : 'Version ') + offered.version + (ru() ? ' — откройте страницу выпуска в настройках или в трее.' : ' is out: open the page of the release in the settings or the tray.'),
+        body: (ru() ? 'Вышла версия ' : 'Version ') + offered.version + (ru() ? ' — нажмите, чтобы обновить.' : ' is out: click to update.'),
         icon,
       });
-      notice.on('click', () => openRelease());
+      notice.on('click', () => void installRelease());
       notice.show();
     }
+    pushPrefs();
   }
 }
 
@@ -579,6 +591,80 @@ function openRelease(): void {
   }
 }
 listen('update:open', () => openRelease());
+listen('update:install', () => void installRelease());
+
+/** The build of the deb marks itself in resources/package-type; the AppImage is named by its environment. */
+function updateWayHere(): UpdateWay {
+  if (!app.isPackaged) {
+    return 'page';
+  }
+  let packageType: string | null = null;
+  try {
+    packageType = readFileSync(join(process.resourcesPath, 'package-type'), 'utf8').trim();
+  } catch {
+    // not a package of the system
+  }
+  return updateWay(process.platform, process.env, packageType);
+}
+
+/**
+ * The offered version, installed when the person agrees: the updater asks the releases of the repository fixed in the
+ * build, takes only the version offered, downloads it and checks its SHA-512 from the release, then the app ends the
+ * access to this computer and restarts into the new version. Where the updater cannot install, the page opens.
+ */
+async function installRelease(): Promise<void> {
+  const offered = release;
+  if (offered === null || typeof installing === 'number') {
+    return;
+  }
+  if (updateWayHere() === 'page') {
+    openRelease();
+    return;
+  }
+  bringBack();
+  const options = {
+    type: 'question' as const,
+    buttons: ru() ? ['Обновить и перезапустить', 'Позже'] : ['Update and restart', 'Later'], defaultId: 0, cancelId: 1, noLink: true,
+    title: 'Mercurius',
+    message: (ru() ? 'Установить версию ' : 'Install version ') + offered.version + '?',
+    detail: ru()
+      ? 'Приложение скачает её из выпусков GitHub, проверит и перезапустится. Доступ агента к этому компьютеру прервётся на время перезапуска.'
+      : 'The app downloads it from the releases on GitHub, checks it and restarts. The access of the agent to this computer stops while it restarts.',
+  };
+  const answer = window === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(window, options);
+  if (answer.response !== 0) {
+    return;
+  }
+  const u = updater.autoUpdater;
+  u.autoDownload = false;
+  u.autoInstallOnAppQuit = false;
+  u.allowPrerelease = false;
+  u.allowDowngrade = false;
+  const progress = (p: { percent: number }): void => {
+    installing = Math.max(0, Math.min(100, Math.round(p.percent)));
+    pushPrefs();
+  };
+  installing = 0;
+  pushPrefs();
+  u.on('download-progress', progress);
+  try {
+    const found = await u.checkForUpdates();
+    if (found === null || !sameRelease(offered, found.updateInfo.version)) {
+      throw new Error('the releases do not offer ' + offered.version);
+    }
+    await u.downloadUpdate();
+    quitting = true;
+    await machine.stop(true);
+    // silent: the person agreed in the dialog; the installer keeps the folder and starts the app again
+    u.quitAndInstall(true, true);
+  } catch {
+    installing = 'failed';
+    quitting = false;
+    pushPrefs();
+  } finally {
+    u.removeListener('download-progress', progress);
+  }
+}
 
 function applyPrefs(): void {
   if (autostartAvailable()) {
@@ -698,7 +784,10 @@ function updateTray(): void {
     })),
     ...(agents.items.length > 0 ? [{ type: 'separator' as const }] : []),
     ...machineItems(),
-    ...(release === null ? [] : [{ label: (ru() ? 'Вышла версия ' : 'Version out: ') + release.version, click: () => openRelease() }, { type: 'separator' as const }]),
+    ...(release === null ? [] : [{
+      label: updateWayHere() === 'install' ? (ru() ? 'Обновить до ' : 'Update to ') + release.version : (ru() ? 'Вышла версия ' : 'Version out: ') + release.version,
+      click: () => void installRelease(),
+    }, { type: 'separator' as const }]),
     { label: 'Quit', click: () => { quitting = true; app.quit(); } },
   ];
   tray.setContextMenu(Menu.buildFromTemplate(items));

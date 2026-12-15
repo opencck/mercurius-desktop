@@ -1,7 +1,7 @@
 // The only door between the page and the main process: a few calls with plain arguments (contextIsolation, sandbox).
 // The texts of the links are passed as they are; the main process checks everything again.
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { Bridge, LinkEvent, MachineView } from '../src/shared/bridge.js';
+import type { Bridge, DesktopPrefsView, LinkEvent, MachineView } from '../src/shared/bridge.js';
 
 const bridge: Bridge = {
   account: () => ipcRenderer.invoke('account:get'),
@@ -52,6 +52,12 @@ const bridge: Bridge = {
   showSaved: (id) => { ipcRenderer.send('file:show', Number(id)); },
 
   openRelease: () => { ipcRenderer.send('update:open'); },
+  installRelease: () => { ipcRenderer.send('update:install'); },
+  onPrefs: (fn) => {
+    const h = (_e: IpcRendererEvent, view: DesktopPrefsView) => fn(view);
+    ipcRenderer.on('prefs', h);
+    return () => { ipcRenderer.removeListener('prefs', h); };
+  },
   machine: () => ipcRenderer.invoke('machine:get'),
   onMachine: (fn) => {
     const h = (_e: IpcRendererEvent, view: MachineView) => fn(view);
