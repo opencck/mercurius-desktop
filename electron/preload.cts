@@ -66,6 +66,19 @@ const bridge: Bridge = {
   machineForget: () => ipcRenderer.invoke('machine:forget'),
   machineChange: (change) => ipcRenderer.invoke('machine:change', JSON.parse(JSON.stringify(change)) as unknown),
 
+  edit: (command) => { ipcRenderer.send('edit:command', String(command)); },
+  replaceMisspelling: (word) => { ipcRenderer.send('edit:replace', String(word)); },
+  copyImage: () => { ipcRenderer.send('edit:copyImage'); },
+  onSpelling: (fn) => {
+    const h = (_e: IpcRendererEvent, s: unknown) => {
+      if (typeof s === 'object' && s !== null && typeof (s as { word?: unknown }).word === 'string' && Array.isArray((s as { suggestions?: unknown }).suggestions)) {
+        fn(s as { word: string; suggestions: string[] });
+      }
+    };
+    ipcRenderer.on('spelling', h);
+    return () => { ipcRenderer.removeListener('spelling', h); };
+  },
+
   offlineRead: () => ipcRenderer.invoke('offline:read'),
   offlineWrite: (key, value) => ipcRenderer.invoke('offline:write', String(key), value),
   offlineRemove: (key) => ipcRenderer.invoke('offline:remove', String(key)),

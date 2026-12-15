@@ -133,6 +133,16 @@ export interface Bridge {
   /** a change of the policy; null — refused or cancelled in the dialog */
   machineChange(change: MachineChange): Promise<MachineView | null>;
 
+  // the menu of the right button (the page draws it; these only right after the person pressed the button)
+  /** copy, cut, paste or select all in the focused field or the selection */
+  edit(command: 'copy' | 'cut' | 'paste' | 'selectAll'): void;
+  /** puts a suggestion of the spelling in place of the misspelled word under the pointer */
+  replaceMisspelling(word: string): void;
+  /** copies the picture under the pointer */
+  copyImage(): void;
+  /** the misspelled word of the field under the pointer: comes just after the menu opens */
+  onSpelling(fn: (s: { word: string; suggestions: string[] }) => void): () => void;
+
   // work without the network, encrypted by the system
   offlineRead(): Promise<[string, unknown][]>;
   offlineWrite(key: string, value: unknown): Promise<void>;

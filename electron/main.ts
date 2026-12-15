@@ -27,6 +27,7 @@ import { OfflineFiles } from './offline-store.js';
 import { changed, Machine, widens } from './machine.js';
 import { EVERY, latest, newer, type Release } from './update.js';
 import { microphoneOnly } from './permissions.js';
+import { EditGate, isEditCommand, spellingOf } from './edit.js';
 import { isPagePref, loadPrefs, placeOf, savePrefs, type Prefs } from './prefs.js';
 import type { AccountView, AgentsView, DesktopPrefsView, MachineChange, MachineView, SaveResult, SignInResult } from '../src/shared/bridge.js';
 
@@ -613,6 +614,27 @@ handle('prefs:set', async (key: unknown, value: unknown): Promise<DesktopPrefsVi
 /** notifications shown and not clicked yet: a collected one loses its click on Windows */
 const notices = new Set<Notification>();
 let lastNotice = 0;
+// The menu of the right button: the page draws it, the main process does what only it can — the clipboard, the spelling,
+// the bytes of a picture — once and only just after its own context-menu event of the window.
+// spec: brief/client-app.md#вид-чат (main repository) — меню правой кнопки
+const editGate = new EditGate();
+listen('edit:command', (command) => {
+  if (isEditCommand(command) && window !== null && editGate.take() !== null) {
+    window.webContents[command]();
+  }
+});
+listen('edit:replace', (word) => {
+  if (typeof word === 'string' && word !== '' && word.length <= 100 && window !== null && editGate.take() !== null) {
+    window.webContents.replaceMisspelling(word);
+  }
+});
+listen('edit:copyImage', () => {
+  const point = window === null ? null : editGate.take();
+  if (point !== null) {
+    window?.webContents.copyImageAt(point.x, point.y);
+  }
+});
+
 listen('system:notify', (n) => {
   const now = Date.now();
   if (!prefs.notifications || !Notification.isSupported() || (window?.isVisible() === true && window.isFocused()) || now - lastNotice < NOTICE_EVERY || account === null) {
@@ -776,6 +798,13 @@ function createWindow(visible: boolean): void {
   });
   // a reload leaves the links of the old page behind: they go with it
   window.webContents.on('did-start-loading', () => links.closeAll());
+  window.webContents.on('context-menu', (_e, params) => {
+    editGate.menu(params.x, params.y);
+    const spelling = spellingOf(params);
+    if (spelling !== null) {
+      window?.webContents.send('spelling', spelling);
+    }
+  });
   void window.loadURL(pageUrl);
 }
 
