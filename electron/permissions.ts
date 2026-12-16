@@ -1,6 +1,8 @@
-// The one permission the window of the app may get: the microphone, for recording a voice message, asked by the app's
-// own page. No camera, no screen, no notifications through the page, nothing for any other address.
+// The permissions the window of the app may get, asked by the app's own page: the microphone, for recording a voice
+// message, and writing a text to the clipboard, for the "copy" buttons of the page. No camera, no screen, no reading
+// of the clipboard, no notifications through the page, nothing for any other address.
 // spec: brief/client-app.md#голос-в-клиентском-приложении (main repository)
+// spec: brief/client-app.md#вид-чат (main repository) — копирование
 
 type Details = { requestingUrl?: string; mediaTypes?: string[]; mediaType?: string };
 
@@ -17,6 +19,14 @@ export function microphoneOnly(permission: string, details: Details | undefined,
     return details.mediaTypes.length > 0 && details.mediaTypes.every(t => t === 'audio');
   }
   return details.mediaType === 'audio';
+}
+
+/** Whether a request (or a check) of a permission is one the page at `pageUrl` may have. */
+export function pageMay(permission: string, details: Details | undefined, pageUrl: string): boolean {
+  if (permission === 'clipboard-sanitized-write') {
+    return details?.requestingUrl === undefined || sameOrigin(details.requestingUrl, pageUrl);
+  }
+  return microphoneOnly(permission, details, pageUrl);
 }
 
 function sameOrigin(a: string, b: string): boolean {

@@ -27,7 +27,7 @@ import { OfflineFiles } from './offline-store.js';
 import { changed, Machine, widens } from './machine.js';
 import updater from 'electron-updater';
 import { EVERY, latest, newer, sameRelease, updateWay, type Release, type UpdateWay } from './update.js';
-import { microphoneOnly } from './permissions.js';
+import { pageMay } from './permissions.js';
 import { EditGate, isEditCommand, spellingOf } from './edit.js';
 import { isPagePref, loadPrefs, placeOf, savePrefs, type Prefs } from './prefs.js';
 import type { AccountView, AgentsView, DesktopPrefsView, MachineChange, MachineView, SaveResult, SignInResult } from '../src/shared/bridge.js';
@@ -933,13 +933,14 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
   void app.whenReady().then(async () => {
-    // spec: brief/client-app.md#голос-в-клиентском-приложении — the microphone, and only it, for the app's own page
-    //       (the person still pressed the record button); every other permission and every other page — no
+    // spec: brief/client-app.md#голос-в-клиентском-приложении — the microphone for the app's own page (the person
+    //       still pressed the record button) and writing a text to the clipboard for its "copy" buttons; every other
+    //       permission and every other page — no
     session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
-      callback(wc === window?.webContents && microphoneOnly(permission, details, pageUrl));
+      callback(wc === window?.webContents && pageMay(permission, details, pageUrl));
     });
     session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) =>
-      wc === window?.webContents && microphoneOnly(permission, { requestingUrl: origin, ...details }, pageUrl));
+      wc === window?.webContents && pageMay(permission, { requestingUrl: origin, ...details }, pageUrl));
     prefs = await loadPrefs(prefsFile);
     agents = await accounts.load();
     // what was kept of agents this computer no longer knows (forgotten in a crash, a key that cannot be read) goes

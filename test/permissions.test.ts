@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { microphoneOnly } from '../electron/permissions.js';
+import { microphoneOnly, pageMay } from '../electron/permissions.js';
 
 const PAGE = 'file:///C:/app/resources/renderer/index.html';
 
@@ -14,5 +14,16 @@ describe('the permissions of the window', () => {
     expect(microphoneOnly('media', undefined, PAGE)).toBe(false);
     expect(microphoneOnly('media', { mediaType: 'video' }, 'http://localhost:5173/')).toBe(false);
     expect(microphoneOnly('media', { requestingUrl: 'http://localhost:5173/x', mediaType: 'audio' }, 'http://localhost:5173/')).toBe(true);
+  });
+
+  it('lets the own page write a text to the clipboard, and never read it', () => {
+    expect(pageMay('clipboard-sanitized-write', { requestingUrl: PAGE }, PAGE)).toBe(true);
+    expect(pageMay('clipboard-sanitized-write', { requestingUrl: 'file:///' }, PAGE)).toBe(true);
+    expect(pageMay('clipboard-sanitized-write', undefined, PAGE), 'a check may name no address').toBe(true);
+    expect(pageMay('clipboard-sanitized-write', { requestingUrl: 'https://evil.example/' }, PAGE)).toBe(false);
+    expect(pageMay('clipboard-read', { requestingUrl: PAGE }, PAGE)).toBe(false);
+    expect(pageMay('notifications', { requestingUrl: PAGE }, PAGE)).toBe(false);
+    expect(pageMay('media', { requestingUrl: PAGE, mediaTypes: ['audio'] }, PAGE), 'the microphone stays').toBe(true);
+    expect(pageMay('media', { requestingUrl: PAGE, mediaTypes: ['video'] }, PAGE)).toBe(false);
   });
 });
