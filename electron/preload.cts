@@ -15,7 +15,7 @@ const bridge: Bridge = {
     ipcRenderer.on('link', h);
     return () => { ipcRenderer.removeListener('link', h); };
   },
-  image: (path) => ipcRenderer.invoke('file:image', String(path)),
+  image: (path, want) => ipcRenderer.invoke('file:image', String(path), want === 'text' ? 'text' : 'media'),
   upload: (path, bytes) => ipcRenderer.invoke('file:upload', String(path), bytes instanceof Uint8Array ? bytes : new Uint8Array()),
 
   agents: () => ipcRenderer.invoke('agents:get'),

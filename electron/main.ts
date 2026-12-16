@@ -380,7 +380,7 @@ listen('link:send', (id, text) => {
 
 listen('link:close', (id) => links.close(id));
 
-handle('file:image', (path: unknown) => (account === null ? null : fetchImage(httpBase(account.server), path)), null);
+handle('file:image', (path: unknown, want: unknown) => (account === null ? null : fetchImage(httpBase(account.server), path, want)), null);
 handle('file:upload', (path: unknown, bytes: unknown) => (account === null ? false : putUpload(httpBase(account.server), path, bytes)), false);
 
 // spec: brief/client-app.md#носители-и-возможности — a file of the agent is saved where the person chose in the dialog

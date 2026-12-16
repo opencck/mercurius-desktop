@@ -1,6 +1,6 @@
 // Files of a chat for the page: the page cannot connect anywhere (its CSP), so the main process fetches the bytes
-// of a picture or a sound (a voice message) behind a one-time ticket of the agent, and sends the bytes of an upload
-// to its ticket — only that path, on the agent's own address, bounded, and only pictures and sounds back.
+// of a picture, a sound, a video or a text behind a one-time ticket of the agent, and sends the bytes of an upload
+// to its ticket — only that path, on the agent's own address, bounded; of any other type only the few bytes asked for as a text.
 // spec: brief/client-app.md#файлы-клиентского-приложения (main repository) — pictures through blob:
 import type { ImageBytes } from '../src/shared/bridge.js';
 
@@ -8,20 +8,23 @@ export const MAX_IMAGE = 10 * 1024 * 1024;
 const TICKET = /^\/api\/app\/files\/[A-Za-z0-9_-]{16,128}$/;
 const IMAGE = /^image\/(png|jpeg|gif|webp|avif)$/;
 const AUDIO = /^audio\/(webm|ogg|mpeg|mp4|aac|wav|x-wav|flac)$/;
+const VIDEO = /^video\/(mp4|webm)$/;
+/** the bound of what is shown as text, the one of the page (MAX_TEXT) */
+export const MAX_TEXT = 512 * 1024;
 const TIMEOUT = 30_000;
 /** the server's bound of one upload */
 export const MAX_UPLOAD = 20_000_000;
 const UPLOAD_TIMEOUT = 120_000;
 
-export async function fetchImage(base: string, path: unknown, fetchFn: typeof fetch = fetch): Promise<ImageBytes> {
+export async function fetchImage(base: string, path: unknown, want: unknown = 'media', fetchFn: typeof fetch = fetch): Promise<ImageBytes> {
   if (typeof path !== 'string' || !TICKET.test(path)) {
     return null;
   }
   try {
     const res = await fetchFn(base + path, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT) });
     const type = (res.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
-    // a picture up to its bound, a sound up to the bound of an upload
-    const bound = IMAGE.test(type) ? MAX_IMAGE : AUDIO.test(type) ? MAX_UPLOAD : 0;
+    // a picture up to its bound, a sound and a video up to the bound of an upload
+    const bound = want === 'text' ? MAX_TEXT : IMAGE.test(type) ? MAX_IMAGE : AUDIO.test(type) || VIDEO.test(type) ? MAX_UPLOAD : 0;
     if (!res.ok || bound === 0 || Number(res.headers.get('content-length') ?? '0') > bound) {
       return null;
     }

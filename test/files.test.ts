@@ -13,13 +13,16 @@ describe('pictures fetched by the main process', () => {
       return Promise.resolve(new Response(new Uint8Array([1, 2]), { headers: { 'content-type': type, 'content-length': length } }));
     }) as unknown as typeof fetch;
 
-    expect(await fetchImage('https://a', 'https://evil/x.png', fetchFn)).toBeNull();
-    expect(await fetchImage('https://a', '/api/app/files/../../etc', fetchFn)).toBeNull();
-    expect(await fetchImage('https://a', 42, fetchFn)).toBeNull();
+    expect(await fetchImage('https://a', 'https://evil/x.png', 'media', fetchFn)).toBeNull();
+    expect(await fetchImage('https://a', '/api/app/files/../../etc', 'media', fetchFn)).toBeNull();
+    expect(await fetchImage('https://a', 42, 'media', fetchFn)).toBeNull();
     expect(asked).toEqual([]);
-    expect(await fetchImage('https://svg', T, fetchFn)).toBeNull();
-    expect(await fetchImage('https://big', T, fetchFn)).toBeNull();
-    expect(await fetchImage('https://a', T, fetchFn)).toEqual({ type: 'image/png', bytes: new Uint8Array([1, 2]) });
+    expect(await fetchImage('https://svg', T, 'media', fetchFn)).toBeNull();
+    expect(await fetchImage('https://big', T, 'media', fetchFn)).toBeNull();
+    // asked for as a text: any type, but few bytes
+    expect((await fetchImage('https://svg', T, 'text', fetchFn))?.bytes).toEqual(new Uint8Array([1, 2]));
+    expect(await fetchImage('https://big', T, 'text', fetchFn)).toBeNull();
+    expect(await fetchImage('https://a', T, 'media', fetchFn)).toEqual({ type: 'image/png', bytes: new Uint8Array([1, 2]) });
     expect(asked).toEqual(['https://svg' + T, 'https://big' + T, 'https://a' + T]);
   });
 
@@ -28,13 +31,13 @@ describe('pictures fetched by the main process', () => {
       const length = url.includes('big') ? String(MAX_UPLOAD + 1) : String(MAX_IMAGE + 1);
       return Promise.resolve(new Response(new Uint8Array([1]), { headers: { 'content-type': 'audio/webm;codecs=opus', 'content-length': length } }));
     }) as unknown as typeof fetch;
-    expect(await fetchImage('https://a', T, fetchFn)).toEqual({ type: 'audio/webm', bytes: new Uint8Array([1]) });
-    expect(await fetchImage('https://big', T, fetchFn)).toBeNull();
+    expect(await fetchImage('https://a', T, 'media', fetchFn)).toEqual({ type: 'audio/webm', bytes: new Uint8Array([1]) });
+    expect(await fetchImage('https://big', T, 'media', fetchFn)).toBeNull();
   });
 
   it('gives nothing when the fetch fails', async () => {
     const failing = (() => Promise.reject(new Error('down'))) as unknown as typeof fetch;
-    expect(await fetchImage('https://a', T, failing)).toBeNull();
+    expect(await fetchImage('https://a', T, 'media', failing)).toBeNull();
   });
 
   it('puts an upload only to a ticket path of the agent, within the bound, and counts only 204 as sent', async () => {

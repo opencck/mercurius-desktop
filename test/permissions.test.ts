@@ -16,6 +16,11 @@ describe('the permissions of the window', () => {
     expect(microphoneOnly('media', { requestingUrl: 'http://localhost:5173/x', mediaType: 'audio' }, 'http://localhost:5173/')).toBe(true);
   });
 
+  it('lets a video of the own page take the whole screen', () => {
+    expect(pageMay('fullscreen', { requestingUrl: PAGE }, PAGE)).toBe(true);
+    expect(pageMay('fullscreen', { requestingUrl: 'https://evil.example/' }, PAGE)).toBe(false);
+  });
+
   it('lets the own page write a text to the clipboard, and never read it', () => {
     expect(pageMay('clipboard-sanitized-write', { requestingUrl: PAGE }, PAGE)).toBe(true);
     expect(pageMay('clipboard-sanitized-write', { requestingUrl: 'file:///' }, PAGE)).toBe(true);

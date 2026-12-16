@@ -91,7 +91,8 @@ export interface Bridge {
   closeLink(id: number): void;
   onLink(fn: (event: LinkEvent) => void): () => void;
   /** a ticket path of the agent (`/api/app/files/<token>`) */
-  image(path: string): Promise<ImageBytes>;
+  /** `text` — bytes of any type, small: the page shows them as text only */
+  image(path: string, want?: 'media' | 'text'): Promise<ImageBytes>;
   /** sends the bytes of an upload to its ticket path; true — the agent took them */
   upload(path: string, bytes: Uint8Array): Promise<boolean>;
 
