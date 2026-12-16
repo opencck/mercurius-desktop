@@ -24,11 +24,12 @@ jobs:
     uses: ./.github/workflows/installers.yml
     with: { runner: '${{ matrix.runner }}', os: '${{ matrix.os }}', flag: '${{ matrix.flag }}' }
 
+  # an Intel runner builds both processors; the arm64 ones have a long queue
   # apart from the others: GitHub may have no macOS runner for a quarter of an hour and gives up then; the release goes
   # out without it, and its files join when this job is run again
   build-mac:
     uses: ./.github/workflows/installers.yml
-    with: { runner: macos-latest, os: darwin, flag: --mac }
+    with: { runner: macos-26-intel, os: darwin, flag: --mac }
 
   publish:
     needs: build
