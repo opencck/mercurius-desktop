@@ -53,12 +53,13 @@ folder.
 
 ## What it shows
 
-- **Private chat** — your messages and the agent's answers as they are written, the steps of its work, buttons of its
+- **Private chat** — your messages and the agent's answers as they are written, the steps of its work with
+  the difference of every changed file, buttons of its
   messages, pictures that are files of the chat, other files by name; a stop button while it works; a message that
   did not leave can be sent again without being sent twice.
 - **Chats** — the chats you see, by project; open one to read and write in it.
 - **Projects** — name, goal, status and your access.
-- **Settings** in the header — language (English, Russian, Chinese), theme (dark, light) and the view; kept on this
+- **Settings** in the header — language (English, Russian, Chinese), theme (dark, black, light), palette of the console; the last view is remembered; kept on this
   computer and applied on the sign-in screen too.
 
 Answers are drawn from Markdown without HTML: a link opens in your browser only after you confirm it; a picture shows
