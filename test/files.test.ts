@@ -23,7 +23,7 @@ describe('pictures fetched by the main process', () => {
     expect((await fetchImage('https://svg', T, 'text', fetchFn))?.bytes).toEqual(new Uint8Array([1, 2]));
     expect(await fetchImage('https://big', T, 'text', fetchFn)).toBeNull();
     expect(await fetchImage('https://a', T, 'media', fetchFn)).toEqual({ type: 'image/png', bytes: new Uint8Array([1, 2]) });
-    expect(asked).toEqual(['https://svg' + T, 'https://big' + T, 'https://a' + T]);
+    expect(asked).toEqual(['https://svg', 'https://big', 'https://svg', 'https://big', 'https://a'].map(u => u + T));
   });
 
   it('fetches a sound of a voice message up to the bound of an upload', async () => {
