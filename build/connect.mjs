@@ -31,6 +31,30 @@ function fail(message) {
   process.exit(2);
 }
 
+/** The file, asked for again when the network or GitHub fails for a moment (5xx, 429); what is not there is not. */
+async function download(url) {
+  for (let attempt = 1; ; attempt++) {
+    let why;
+    try {
+      const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(60_000) });
+      if (res.ok) {
+        return Buffer.from(await res.arrayBuffer());
+      }
+      why = String(res.status);
+      if (res.status < 500 && res.status !== 429) {
+        fail(`${url}: ${why}`);
+      }
+    } catch (e) {
+      why = e instanceof Error ? e.message : String(e);
+    }
+    if (attempt === 5) {
+      fail(`${url}: ${why}`);
+    }
+    console.error(`${url}: ${why}, again in ${attempt * 10} s`);
+    await new Promise((done) => setTimeout(done, attempt * 10_000));
+  }
+}
+
 if (mode === '--source') {
   const arch = rest[0] ?? process.arch;
   if (!(arch in GOARCH)) {
@@ -62,11 +86,7 @@ if (mode === '--source') {
     const asset = `mercurius-connect-${target}${os === 'windows' ? '.exe' : ''}`;
     // a fixed address: the release of the repository of the client, never one a server names
     const url = `https://github.com/opencck/mercurius-connect/releases/download/${pin.version}/${asset}`;
-    const res = await fetch(url, { redirect: 'follow' });
-    if (!res.ok) {
-      fail(`${url}: ${res.status}`);
-    }
-    const bytes = Buffer.from(await res.arrayBuffer());
+    const bytes = await download(url);
     const got = createHash('sha256').update(bytes).digest('hex');
     if (got !== want) {
       fail(`${asset}: sha256 ${got}, connect.json says ${want}`);
