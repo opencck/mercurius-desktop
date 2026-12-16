@@ -268,7 +268,7 @@ onUnmounted(() => {
         @update:open="savedFile = null"
       />
       <template v-if="!waiting">
-        <ConsoleScreen v-if="mode === 'console'" :session="session" :images="images" :open-link="openLink" />
+        <ConsoleScreen v-if="mode === 'console'" :session="session" :images="images" :open-link="openLink" :download="download" />
         <ManageScreen v-else-if="mode === 'manage'" :session="session" :open-link="openLink" />
         <ChatScreen v-else :session="session" :images="images" :open-link="openLink" :download="download" :start="startChat" @started="startChat = null" />
       </template>
