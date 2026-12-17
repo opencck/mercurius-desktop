@@ -18,12 +18,16 @@ const MAX_LINE = 64 * 1024;
 const BACKOFF = [1000, 2000, 5000, 15000, 30000, 60000];
 /** how long a soft stop may take before the child is ended */
 const STOP_WAIT = 5000;
+/** the strip of the screen stays this long after the last action of the agent: the client never says it is done */
+const SCREEN_QUIET = 20000;
 
 export type Spawner = (file: string, args: string[], env: Record<string, string>) => ChildProcessWithoutNullStreams;
 
 /** What the main process keeps of the machine besides the policy (the folder of the client has the key). */
 export type MachineSettings = { enabled: boolean; screen: boolean; audio: boolean; dir: string | null };
-export const DEFAULT_MACHINE: MachineSettings = { enabled: false, screen: false, audio: false, dir: null };
+// spec: brief/connections.md#экран-и-ввод (main repository) — the screen and the microphone are shared by default
+//       (decision of the owner of the project); the dialog of joining names both, and the person switches them off
+export const DEFAULT_MACHINE: MachineSettings = { enabled: false, screen: true, audio: true, dir: null };
 
 const SHELLS = ['bash', 'cmd', 'powershell'] as const;
 const PROJECT = /^[0-9]{1,18}$/;
@@ -128,6 +132,8 @@ export class Machine {
   private state: MachineView['state'] = 'off';
   private paused = false;
   private screenActive = false;
+  /** the last action on the screen: only its quiet while takes the strip away */
+  private screenTurn = 0;
   private audioActive = false;
   private device: { name: string; fingerprint: string } | null = null;
   private journal: MachineEvent[] = [];
@@ -156,8 +162,9 @@ export class Machine {
       const v = JSON.parse(await readFile(this.settingsFile(), 'utf8')) as Record<string, unknown>;
       this.settings = {
         enabled: v.enabled === true,
-        screen: v.screen === true,
-        audio: v.audio === true,
+        // a choice the person made stays; a setting never made takes the default
+        screen: typeof v.screen === 'boolean' ? v.screen : DEFAULT_MACHINE.screen,
+        audio: typeof v.audio === 'boolean' ? v.audio : DEFAULT_MACHINE.audio,
         dir: typeof v.dir === 'string' && v.dir.length <= 1024 ? v.dir : null,
       };
     } catch {
@@ -312,6 +319,15 @@ export class Machine {
       this.paused = f.paused === true;
     } else if (e.event === 'screen') {
       this.screenActive = f.phase !== 'stop';
+      const turn = ++this.screenTurn;
+      if (this.screenActive) {
+        this.host.later(SCREEN_QUIET, () => {
+          if (turn === this.screenTurn && this.screenActive) {
+            this.screenActive = false;
+            this.emit();
+          }
+        });
+      }
     } else if (e.event === 'audio') {
       this.audioActive = f.phase === 'start';
     }

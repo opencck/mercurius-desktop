@@ -98,7 +98,7 @@ describe('the built-in machine client', () => {
     const x = await machine();
     await x.m.join('https://a.example', 'SHA256:' + 'a'.repeat(64), 'c0de');
     // the code goes in the environment: the command line of a process is readable by other users
-    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'join', '--dir', 'C:/Users/me', '--yes', '--server', 'https://a.example', '--server-key', 'SHA256:' + 'a'.repeat(64)]);
+    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'join', '--dir', 'C:/Users/me', '--screen', '--audio', '--yes', '--server', 'https://a.example', '--server-key', 'SHA256:' + 'a'.repeat(64)]);
     expect(x.envs[0]).toEqual({ MERCURIUS_CONNECT_CODE: 'c0de' });
     x.children[0]!.say({ event: 'ready', device: 'm1', name: 'PC', status: 'active', fingerprint: 'SHA256:b' });
     x.children[0]!.say({ event: 'exec', phase: 'start', shell: 'cmd', command: 'dir' });
@@ -113,7 +113,7 @@ describe('the built-in machine client', () => {
     const x = await machine();
     await writeFile(join(x.home, 'device.key'), 'key');
     await x.m.setEnabled(true);
-    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me']);
+    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio']);
     x.children[0]!.child.emit('exit', 1);
     expect(x.m.view().state).toBe('offline');
     x.timers.shift()!();
@@ -137,15 +137,45 @@ describe('the built-in machine client', () => {
     const x = await machine();
     await writeFile(join(x.home, 'device.key'), 'key');
     await x.m.setEnabled(true);
-    await x.m.apply({ ...empty, files: ['C:/work'] }, false, null);
+    await x.m.apply({ ...empty, files: ['C:/work'] }, true, null, true);
     expect(JSON.parse(await readFile(join(x.home, 'policy.json'), 'utf8'))).toEqual({ files: ['C:/work'] });
     expect(x.children[0]!.written).toEqual(['reload']);
-    await x.m.apply({ ...empty, files: ['C:/work'] }, true, null);
+    await x.m.apply({ ...empty, files: ['C:/work'] }, false, null, false);
     expect(x.children[0]!.written).toContain('quit');
-    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen']);
+    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me']);
     await x.m.apply({ ...empty, files: ['C:/work'] }, true, null, true);
     expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio']);
     expect(x.m.view().audio).toBe(true);
+  });
+
+  // decision of the owner of the project: a new computer shares the screen and the microphone unless the person
+  // switches them off; a choice already made stays
+  it('shares the screen and the microphone by default and keeps a choice made before', async () => {
+    const fresh = await machine();
+    expect(fresh.m.view()).toMatchObject({ screen: true, audio: true });
+    const before = await mkdtemp(join(tmpdir(), 'mercurius-connect-'));
+    await writeFile(join(before, 'desktop.json'), JSON.stringify({ enabled: false, screen: false, dir: null }));
+    const kept = new Machine({ binary: 'connect', home: before, defaultDir: 'C:/Users/me', spawn: () => { throw new Error('no start'); }, changed: () => undefined, later: () => () => undefined });
+    await kept.load();
+    expect(kept.view()).toMatchObject({ screen: false, audio: true });
+  });
+
+  // the client tells when the agent starts with the screen and each action, never that it is done: the strip goes
+  // off after a quiet while, not at the next restart
+  it('takes the strip of the screen away when the agent no longer acts', async () => {
+    const x = await machine();
+    await writeFile(join(x.home, 'device.key'), 'key');
+    await x.m.setEnabled(true);
+    x.children[0]!.say({ event: 'screen', phase: 'start', action: 'shot' });
+    await until(() => x.m.view().screenActive);
+    expect(x.m.view().screenActive).toBe(true);
+    x.children[0]!.say({ event: 'screen', phase: 'act', action: 'click' });
+    await until(() => x.m.view().journal.length === 2);
+    // only the last action's quiet while counts
+    x.timers.shift()!();
+    expect(x.m.view().screenActive).toBe(true);
+    x.timers.shift()!();
+    expect(x.m.view().screenActive).toBe(false);
   });
 
   it('knows when the agent records the microphone', async () => {
