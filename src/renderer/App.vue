@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { bannerShown, dismissBanner } from './banner.js';
 import { computed, onMounted, onUnmounted, provide, ref, shallowRef } from 'vue';
 import UApp from '@nuxt/ui/components/App.vue';
 import UAlert from '@nuxt/ui/components/Alert.vue';
@@ -53,6 +54,13 @@ const startChat = ref<string | null>(null);
 const machineOpen = ref(false);
 const machine = ref<MachineView | null>(null);
 const machineOnline = computed(() => machine.value !== null && machine.value.enabled && machine.value.state === 'online' && !machine.value.paused);
+/** the banner of the access: closed by the person, not shown again for the same key of the computer */
+const bannerClosed = ref(0);
+const machineBanner = computed(() => bannerClosed.value >= 0 && bannerShown(machine.value, localStorage));
+function closeBanner(): void {
+  dismissBanner(machine.value, localStorage);
+  bannerClosed.value += 1;
+}
 /** the last file saved, to show in its folder */
 const savedFile = ref<{ id: number; name: string } | null>(null);
 
@@ -258,7 +266,7 @@ onUnmounted(() => {
           <MachinePanel :bridge="bridge" :session="session" />
         </template>
       </USlideover>
-      <UAlert v-if="machineOnline" color="success" variant="subtle" icon="i-lucide-monitor-smartphone" :description="t('machine.banner')" class="m-3 mb-0" data-machine-banner />
+      <UAlert v-if="machineBanner" color="success" variant="subtle" icon="i-lucide-monitor-smartphone" :description="t('machine.banner')" class="m-3 mb-0" close data-machine-banner @update:open="closeBanner" />
       <UAlert v-if="!remembered" color="warning" variant="subtle" :description="t('notRemembered')" class="m-3" />
       <UAlert v-if="waiting" color="warning" variant="subtle" :description="t('waiting')" class="m-3" />
       <UAlert v-if="session.error.value !== ''" color="neutral" variant="subtle" :description="session.error.value" close class="m-3" @update:open="session.error.value = ''" />
