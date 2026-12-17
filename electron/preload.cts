@@ -99,6 +99,7 @@ const bridge: Bridge = {
   machineEnable: (on) => ipcRenderer.invoke('machine:enable', on === true),
   machinePause: (on) => { ipcRenderer.send('machine:pause', on === true); },
   machineScreenOff: () => { ipcRenderer.send('machine:screenOff'); },
+  machineAudioOff: () => { ipcRenderer.send('machine:audioOff'); },
   machineForget: () => ipcRenderer.invoke('machine:forget'),
   machineChange: (change) => ipcRenderer.invoke('machine:change', JSON.parse(JSON.stringify(change)) as unknown),
 

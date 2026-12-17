@@ -102,6 +102,7 @@ onUnmounted(() => stops.forEach(s => s()));
           <UButton color="error" variant="soft" icon="i-lucide-power-off" data-machine-off @click="bridge.machineEnable(false)">{{ t('machine.off') }}</UButton>
         </template>
         <UButton v-if="view.screenActive" color="warning" variant="soft" icon="i-lucide-monitor-off" @click="bridge.machineScreenOff()">{{ t('machine.screenOff') }}</UButton>
+        <UButton v-if="view.audioActive" color="warning" variant="soft" icon="i-lucide-mic-off" @click="bridge.machineAudioOff()">{{ t('machine.audioOff') }}</UButton>
         <UButton color="neutral" variant="ghost" icon="i-lucide-trash-2" data-machine-forget @click="bridge.machineForget()">{{ t('machine.forget') }}</UButton>
       </div>
       <p v-if="error !== ''" class="text-error" role="alert">{{ error }}</p>
@@ -166,6 +167,7 @@ onUnmounted(() => stops.forEach(s => s()));
       </section>
 
       <USwitch :model-value="view.screen" :label="t('machine.screen')" @update:model-value="change({ op: 'screen', on: $event })" />
+      <USwitch :model-value="view.audio" :label="t('machine.audio')" @update:model-value="change({ op: 'audio', on: $event })" />
 
       <section class="flex flex-col gap-1">
         <h3 class="font-medium">{{ t('machine.journal') }}</h3>

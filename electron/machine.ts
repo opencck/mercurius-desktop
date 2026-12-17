@@ -22,8 +22,8 @@ const STOP_WAIT = 5000;
 export type Spawner = (file: string, args: string[], env: Record<string, string>) => ChildProcessWithoutNullStreams;
 
 /** What the main process keeps of the machine besides the policy (the folder of the client has the key). */
-export type MachineSettings = { enabled: boolean; screen: boolean; dir: string | null };
-export const DEFAULT_MACHINE: MachineSettings = { enabled: false, screen: false, dir: null };
+export type MachineSettings = { enabled: boolean; screen: boolean; audio: boolean; dir: string | null };
+export const DEFAULT_MACHINE: MachineSettings = { enabled: false, screen: false, audio: false, dir: null };
 
 const SHELLS = ['bash', 'cmd', 'powershell'] as const;
 const PROJECT = /^[0-9]{1,18}$/;
@@ -66,7 +66,7 @@ export function policyFile(p: MachinePolicy): string {
 }
 
 /** Whether the change gives the agent more than before: then the person confirms it in a dialog first. */
-export function widens(before: MachinePolicy, after: MachinePolicy, screenBefore: boolean, screenAfter: boolean): boolean {
+export function widens(before: MachinePolicy, after: MachinePolicy, screenBefore: boolean, screenAfter: boolean, audioBefore = false, audioAfter = false): boolean {
   const added = (a: string[], b: string[]): boolean => b.some(x => !a.includes(x));
   // an empty list of shells or folders means "all" to the client: becoming empty widens
   const emptied = (a: string[], b: string[]): boolean => a.length > 0 && b.length === 0;
@@ -75,7 +75,9 @@ export function widens(before: MachinePolicy, after: MachinePolicy, screenBefore
     || added(before.shells, after.shells) || emptied(before.shells, after.shells)
     || added(before.cwd, after.cwd) || emptied(before.cwd, after.cwd)
     || Object.entries(after.projects).some(([k, p]) => before.projects[k] !== p)
-    || (!screenBefore && screenAfter);
+    || (!screenBefore && screenAfter)
+    // spec: brief/connections.md#звук-с-машины (main repository) — the microphone hears the people near the computer
+    || (!audioBefore && audioAfter);
 }
 
 /** One event line of the client; null — not an event of its form. */
@@ -126,6 +128,7 @@ export class Machine {
   private state: MachineView['state'] = 'off';
   private paused = false;
   private screenActive = false;
+  private audioActive = false;
   private device: { name: string; fingerprint: string } | null = null;
   private journal: MachineEvent[] = [];
   private failures = 0;
@@ -154,6 +157,7 @@ export class Machine {
       this.settings = {
         enabled: v.enabled === true,
         screen: v.screen === true,
+        audio: v.audio === true,
         dir: typeof v.dir === 'string' && v.dir.length <= 1024 ? v.dir : null,
       };
     } catch {
@@ -175,6 +179,8 @@ export class Machine {
       paused: this.paused,
       screen: this.settings.screen,
       screenActive: this.screenActive,
+      audio: this.settings.audio,
+      audioActive: this.audioActive,
       dir: this.settings.dir ?? this.host.defaultDir,
       device: this.device,
       policy: this.policy,
@@ -202,12 +208,13 @@ export class Machine {
     });
   }
 
-  /** The arguments of the client: its own folder, events for this program, the folder of work, the screen. */
+  /** The arguments of the client: its own folder, events for this program, the folder of work, the screen, the microphone. */
   private args(command: 'join' | 'run', extra: string[]): string[] {
     return [
       '--home', this.host.home, '--events', command,
       '--dir', this.settings.dir ?? this.host.defaultDir,
       ...(this.settings.screen ? ['--screen'] : []),
+      ...(this.settings.audio ? ['--audio'] : []),
       ...extra,
     ];
   }
@@ -248,6 +255,7 @@ export class Machine {
       }
       this.child = null;
       this.screenActive = false;
+      this.audioActive = false;
       this.paused = false;
       if (this.ended || this.state === 'refused') {
         this.state = this.state === 'refused' ? 'refused' : 'off';
@@ -304,11 +312,13 @@ export class Machine {
       this.paused = f.paused === true;
     } else if (e.event === 'screen') {
       this.screenActive = f.phase !== 'stop';
+    } else if (e.event === 'audio') {
+      this.audioActive = f.phase === 'start';
     }
     this.emit();
   }
 
-  private write(command: 'quit' | 'pause' | 'resume' | 'reload' | 'screen-off'): void {
+  private write(command: 'quit' | 'pause' | 'resume' | 'reload' | 'screen-off' | 'audio-off'): void {
     this.child?.stdin.write(command + '\n');
   }
 
@@ -346,6 +356,10 @@ export class Machine {
 
   screenOff(): void {
     this.write('screen-off');
+  }
+
+  audioOff(): void {
+    this.write('audio-off');
   }
 
   /** Stops the child: softly (quit), then by force; `keepEnabled` — it starts again at the next start of the app. */
@@ -395,14 +409,19 @@ export class Machine {
     return this.settings.screen;
   }
 
+  audioOn(): boolean {
+    return this.settings.audio;
+  }
+
   /**
    * Writes a policy the person chose (the caller asked for confirmation when it widens) and makes the client read it:
-   * `reload` for the policy, a restart for the screen and the folder of work (they are flags of the client).
+   * `reload` for the policy, a restart for the screen, the microphone and the folder of work (they are flags of the
+   * client).
    */
-  async apply(policy: MachinePolicy, screen: boolean, dir: string | null): Promise<void> {
-    const restart = screen !== this.settings.screen || dir !== this.settings.dir;
+  async apply(policy: MachinePolicy, screen: boolean, dir: string | null, audio = this.settings.audio): Promise<void> {
+    const restart = screen !== this.settings.screen || audio !== this.settings.audio || dir !== this.settings.dir;
     this.policy = policy;
-    this.settings = { ...this.settings, screen, dir };
+    this.settings = { ...this.settings, screen, audio, dir };
     await this.onDisk(async () => {
       await mkdir(this.host.home, { recursive: true, mode: 0o700 });
       await writeFile(this.policyPath() + '.tmp', policyFile(policy), { mode: 0o600 });
@@ -421,7 +440,7 @@ export class Machine {
   }
 }
 
-export type Access = { policy: MachinePolicy; screen: boolean; dir: string | null };
+export type Access = { policy: MachinePolicy; screen: boolean; audio: boolean; dir: string | null };
 
 /**
  * The access after a change the person asked for; `folder` — the folder chosen in the dialog (for the changes that
@@ -447,6 +466,8 @@ export function changed(now: Access, change: MachineChange, folder: string | nul
       return p.network.includes(change.entry) ? with_({ network: p.network.filter(n => n !== change.entry) }, `network: − ${change.entry}`) : null;
     case 'screen':
       return { ...now, screen: change.on, what: `screen: ${change.on ? 'on' : 'off'}` };
+    case 'audio':
+      return { ...now, audio: change.on, what: `microphone: ${change.on ? 'on' : 'off'}` };
     case 'workDir':
       return folder === null ? null : { ...now, dir: folder, what: `folder of work: ${folder}` };
     case 'projectFolder':

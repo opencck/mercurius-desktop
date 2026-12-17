@@ -92,7 +92,7 @@ const machine = new Machine({
   spawn: (file, args, env) => spawn(file, args, { stdio: 'pipe', windowsHide: true, env: { ...process.env, ...env } }),
   changed: (view) => {
     window?.webContents.send('machine', view);
-    showOverlay(view.screenActive);
+    showOverlay(view.screenActive, view.audioActive);
     updateTray();
   },
   later: (ms, fn) => {
@@ -102,16 +102,21 @@ const machine = new Machine({
 });
 
 /**
- * A strip over the screen while the agent uses the mouse and keyboard: the person always sees it (from «что не
- * сделано» of machines). It takes no clicks; stopping is in the window and the tray.
+ * A strip over the screen while the agent uses the mouse and keyboard or records the microphone: the person always
+ * sees it (from «что не сделано» of machines). It takes no clicks; stopping is in the window and the tray.
  */
-function showOverlay(on: boolean): void {
-  if (!on) {
+let overlayText = '';
+function showOverlay(screenOn: boolean, audioOn = false): void {
+  const text = !screenOn && !audioOn ? ''
+    : app.getLocale().startsWith('ru')
+      ? (screenOn ? 'Агент Mercurius управляет экраном' : 'Агент Mercurius записывает микрофон')
+      : (screenOn ? 'The Mercurius agent is using the screen' : 'The Mercurius agent is recording the microphone');
+  if (text !== overlayText) {
     overlay?.close();
     overlay = null;
-    return;
+    overlayText = text;
   }
-  if (overlay !== null) {
+  if (text === '' || overlay !== null) {
     return;
   }
   const area = screen.getPrimaryDisplay().workArea;
@@ -122,7 +127,6 @@ function showOverlay(on: boolean): void {
   });
   overlay.setIgnoreMouseEvents(true);
   overlay.setAlwaysOnTop(true, 'screen-saver');
-  const text = app.getLocale().startsWith('ru') ? 'Агент Mercurius управляет экраном' : 'The Mercurius agent is using the screen';
   void overlay.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
     `<body style="margin:0;font:600 14px system-ui;color:#fff;background:#c2410c;border-radius:8px;display:flex;align-items:center;justify-content:center;height:36px">● ${text}</body>`,
   ));
@@ -484,6 +488,7 @@ handle('machine:join', async (server: unknown, serverKey: unknown, code: unknown
     `files: ${p.files.length === 0 ? (ru() ? 'домашняя папка' : 'home folder') : p.files.join(', ')}`,
     `network: ${p.network.length === 0 ? (ru() ? 'нет' : 'none') : p.network.join(', ')}`,
     `screen: ${machine.screenOn() ? 'on' : 'off'}`,
+    `microphone: ${machine.audioOn() ? 'on' : 'off'}`,
   ].join('\n');
   const ok = await confirm(
     ru() ? 'Дать агенту доступ к этому компьютеру?' : 'Give the agent access to this computer?',
@@ -516,6 +521,7 @@ listen('machine:pause', (on) => {
     });
 });
 listen('machine:screenOff', () => machine.screenOff());
+listen('machine:audioOff', () => machine.audioOff());
 handle('machine:forget', () => machine.forget(), undefined);
 
 // spec: brief/client-app.md#доступ-агента-к-устройству-из-клиента — the page has no method that widens the policy by
@@ -530,7 +536,7 @@ handle('machine:change', async (raw: unknown): Promise<MachineView | null> => {
   if (picks && folder === null) {
     return null;
   }
-  const now = { policy: machine.currentPolicy(), screen: machine.screenOn(), dir: machine.view().dir };
+  const now = { policy: machine.currentPolicy(), screen: machine.screenOn(), audio: machine.audioOn(), dir: machine.view().dir };
   let next;
   try {
     next = changed(now, change, folder);
@@ -540,11 +546,11 @@ handle('machine:change', async (raw: unknown): Promise<MachineView | null> => {
   if (next === null) {
     return null;
   }
-  const more = widens(now.policy, next.policy, now.screen, next.screen) || next.dir !== now.dir;
+  const more = widens(now.policy, next.policy, now.screen, next.screen, now.audio, next.audio) || next.dir !== now.dir;
   if (more && !(await confirm(ru() ? 'Расширить доступ агента к этому компьютеру?' : 'Give the agent more access to this computer?', next.what))) {
     return null;
   }
-  await machine.apply(next.policy, next.screen, next.dir);
+  await machine.apply(next.policy, next.screen, next.dir, next.audio);
   return machine.view();
 }, null);
 

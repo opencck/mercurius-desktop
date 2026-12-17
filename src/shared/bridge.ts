@@ -62,6 +62,10 @@ export type MachineView = {
   screen: boolean;
   /** the agent is using the screen now */
   screenActive: boolean;
+  /** the agent may record the microphone */
+  audio: boolean;
+  /** the agent is recording the microphone now */
+  audioActive: boolean;
   dir: string | null;
   device: { name: string; fingerprint: string } | null;
   policy: MachinePolicy;
@@ -75,6 +79,7 @@ export type MachineChange =
   | { op: 'addNetwork'; entry: string }
   | { op: 'removeNetwork'; entry: string }
   | { op: 'screen'; on: boolean }
+  | { op: 'audio'; on: boolean }
   | { op: 'workDir' }
   | { op: 'projectFolder'; project: string; name: string }
   | { op: 'unbindProject'; project: string };
@@ -140,6 +145,7 @@ export interface Bridge {
   machineEnable(on: boolean): Promise<void>;
   machinePause(on: boolean): void;
   machineScreenOff(): void;
+  machineAudioOff(): void;
   machineForget(): Promise<void>;
   /** a change of the policy; null — refused or cancelled in the dialog */
   machineChange(change: MachineChange): Promise<MachineView | null>;

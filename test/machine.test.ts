@@ -26,11 +26,15 @@ describe('the policy of the built-in machine client', () => {
     expect(widens(narrow, narrow, false, true)).toBe(true);
     expect(widens(narrow, { ...narrow, files: [] , shells: ['bash'] }, false, false)).toBe(true);
     expect(widens({ ...narrow, network: ['x:1'] }, narrow, true, false)).toBe(false);
+    // the microphone hears the people near the computer: turning it on asks too, turning it off does not
+    expect(widens(narrow, narrow, false, false, false, true)).toBe(true);
+    expect(widens(narrow, narrow, false, false, true, false)).toBe(false);
   });
 
   it('turns the asks of the window into exact changes', () => {
-    const now = { policy: empty, screen: false, dir: null };
+    const now = { policy: empty, screen: false, audio: false, dir: null };
     expect(changed(now, { op: 'addFolder' }, 'C:/work')?.policy.files).toEqual(['C:/work']);
+    expect(changed(now, { op: 'audio', on: true }, null)).toMatchObject({ audio: true, what: 'microphone: on' });
     expect(changed(now, { op: 'addFolder' }, null)).toBeNull();
     expect(changed(now, { op: 'addNetwork', entry: 'evil host:22' }, null)).toBeNull();
     expect(changed(now, { op: 'addNetwork', entry: '10.0.0.0/8:*' }, null)?.policy.network).toEqual(['10.0.0.0/8:*']);
@@ -139,5 +143,21 @@ describe('the built-in machine client', () => {
     await x.m.apply({ ...empty, files: ['C:/work'] }, true, null);
     expect(x.children[0]!.written).toContain('quit');
     expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen']);
+    await x.m.apply({ ...empty, files: ['C:/work'] }, true, null, true);
+    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio']);
+    expect(x.m.view().audio).toBe(true);
+  });
+
+  it('knows when the agent records the microphone', async () => {
+    const x = await machine();
+    await writeFile(join(x.home, 'device.key'), 'key');
+    await x.m.apply(empty, false, null, true);
+    await x.m.setEnabled(true);
+    x.children[0]!.say({ event: 'audio', phase: 'start', seconds: 5 });
+    await until(() => x.m.view().audioActive);
+    x.children[0]!.say({ event: 'audio', phase: 'done', seconds: 5 });
+    await until(() => !x.m.view().audioActive);
+    x.m.audioOff();
+    expect(x.children[0]!.written).toContain('audio-off');
   });
 });
