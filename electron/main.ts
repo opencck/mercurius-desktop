@@ -1035,6 +1035,9 @@ if (!app.requestSingleInstanceLock()) {
     });
     session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) =>
       wc === window?.webContents && pageMay(permission, { requestingUrl: origin, ...details }, pageUrl));
+    // spec: brief/client-app.md#фото-и-видео-с-камеры (main repository) — the camera, never the screen: a request to
+    //       capture it is refused whatever the page asks
+    session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => callback({}));
     prefs = await loadPrefs(prefsFile);
     agents = await accounts.load();
     // what was kept of agents this computer no longer knows (forgotten in a crash, a key that cannot be read) goes

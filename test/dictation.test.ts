@@ -100,6 +100,18 @@ describe('the local dictation of the desktop client', () => {
     expect(await x.d.open(MODEL.id)).toBe(false);
   });
 
+  it('counts a companion that cannot start as a fall', async () => {
+    const x = await setup(false);
+    const opening = x.d.open(MODEL.id);
+    x.children[0]!.child.emit('error', new Error('ENOENT'));
+    expect(await opening).toBe(false);
+    // started again on the next dictation, not left as a failed start
+    const again = x.d.open(MODEL.id);
+    expect(x.children).toHaveLength(2);
+    x.children[1]!.child.emit('error', new Error('ENOENT'));
+    expect(await again).toBe(false);
+  });
+
   it('does not open while the model does not load', async () => {
     const x = await setup(false);
     const opening = x.d.open(MODEL.id);

@@ -61,12 +61,15 @@ async function download(url) {
 async function model(local) {
   const dir = join(root, 'resources', 'tinyasr');
   mkdirSync(dir, { recursive: true });
+  if (!/^[0-9a-f]{40}$/.test(pin.commit ?? '')) {
+    fail('tinyasr.json: no commit of the companion');
+  }
   const { repository, commit, sha256 } = pin.model ?? {};
   if (repository !== 'dkaraush/tinyasr' || !/^[0-9a-f]{40}$/.test(commit ?? '')) {
     fail('tinyasr.json: no pinned model');
   }
   for (const [name, want] of Object.entries(sha256)) {
-    if (!/^[\w.-]+$/.test(name) || !/^[0-9a-f]{64}$/.test(want)) {
+    if (!/^\w[\w.-]*$/.test(name) || name.includes('..') || !/^[0-9a-f]{64}$/.test(want)) {
       fail(`tinyasr.json: a bad model file ${name}`);
     }
     const near = local === null ? null : join(local, name);

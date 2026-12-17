@@ -33,6 +33,8 @@ export interface DictationHost {
 export const MODEL = { id: 'local:tinyasr-en-ru-uk', title: 'tinyasr (ru, en, uk)', files: ['en-ru-uk.tzf.gz', 'silero_vad.onnx.gz'], langs: ['ru', 'en', 'uk'] };
 /** the most base64 of one piece of sound: two seconds of 16 kHz 16-bit mono, with room */
 const MAX_PIECE = 90_000;
+/** the most sound waiting for the companion: a few seconds of it */
+const MAX_QUEUED = 1_000_000;
 /** how long the model may load */
 const READY_MS = 30_000;
 /** how long the last text may take after the end */
@@ -92,10 +94,20 @@ export class LocalDictation {
         settle(false);
         child.kill();
       });
+      // a companion that cannot start (missing, not allowed) gives no exit: it counts as a fall here
       child.on('error', () => {
         stopWaiting();
         settle(false);
+        if (this.child === child) {
+          this.child = null;
+          this.ready = null;
+          this.failed();
+          this.current?.final?.(null);
+          this.current = null;
+        }
       });
+      // a companion gone before its exit is heard: a write to it is lost, not a crash of the app
+      child.stdin.on('error', () => undefined);
       child.on('exit', () => {
         stopWaiting();
         settle(false);
@@ -146,7 +158,7 @@ export class LocalDictation {
   }
 
   private write(message: Record<string, unknown>): boolean {
-    if (this.child === null) {
+    if (this.child === null || !this.child.stdin.writable) {
       return false;
     }
     this.child.stdin.write(JSON.stringify(message) + '\n');
@@ -180,6 +192,10 @@ export class LocalDictation {
   send(pcm: string): string | null {
     if (this.current === null || pcm.length > MAX_PIECE || !/^[A-Za-z0-9+/]*={0,2}$/.test(pcm)) {
       return null;
+    }
+    // the companion falls behind: sound beyond what it has not read yet is not queued without end
+    if ((this.child?.stdin.writableLength ?? 0) > MAX_QUEUED) {
+      return this.current.text;
     }
     this.write({ type: 'audio', pcm });
     this.touch();
