@@ -26,4 +26,11 @@ describe('the build', () => {
       }
     }
   });
+
+  // a photo or a video taken in the input: the app itself asks for the camera, its children never
+  it('lets the macOS app, and not its children, take the camera', async () => {
+    expect(await text('electron-builder.yml')).toContain('NSCameraUsageDescription');
+    expect(await text('resources/entitlements.mac.plist')).toMatch(/<key>com\.apple\.security\.device\.camera<\/key>\s*<true\/>/);
+    expect(await text('resources/entitlements.mac.inherit.plist')).not.toContain('device.camera');
+  });
 });
