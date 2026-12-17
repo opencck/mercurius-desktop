@@ -11,6 +11,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // the policy of the page takes fonts from its own files only: one put into the styles would not load
+    assetsInlineLimit: (path: string) => (/\.woff2?$/.test(path) ? false : undefined),
   },
   test: {
     include: ['test/**/*.test.ts'],
