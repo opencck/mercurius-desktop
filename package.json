@@ -1,6 +1,6 @@
 {
   "name": "mercurius-desktop",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "private": true,
   "description": "Desktop client of the Mercurius agent: sign in, chats, projects and the private chat",
   "license": "MIT",
