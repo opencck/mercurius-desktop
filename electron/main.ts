@@ -25,6 +25,7 @@ import { LinkHub } from './links.js';
 import { loginFetch } from './login.js';
 import { OfflineFiles } from './offline-store.js';
 import { changed, Machine, widens } from './machine.js';
+import { LocalDictation } from './dictation.js';
 import updater from 'electron-updater';
 import { EVERY, latest, macDownload, newer, sameRelease, updateWay, type Release, type UpdateWay } from './update.js';
 import { pageMay } from './permissions.js';
@@ -82,6 +83,23 @@ const offlineRoot = join(userData, 'offline');
 // spec: brief/client-app.md#доступ-агента-к-устройству-из-клиента
 const connectName = process.platform === 'win32' ? 'mercurius-connect.exe' : 'mercurius-connect';
 const connectBinary = [join(process.resourcesPath ?? '', 'bin', connectName), join(here, '..', 'resources', 'bin', process.arch, connectName)].find(p => existsSync(p)) ?? null;
+// --- local dictation: the companion mercurius-tinyasr and its model, both from the installer
+// spec: brief/client-app.md#локальная-диктовка
+const tinyasrName = process.platform === 'win32' ? 'mercurius-tinyasr.exe' : 'mercurius-tinyasr';
+const tinyasrBinary = [join(process.resourcesPath ?? '', 'bin', tinyasrName), join(here, '..', 'resources', 'bin', process.arch, tinyasrName)].find(p => existsSync(p)) ?? null;
+const tinyasrModels = [join(process.resourcesPath ?? '', 'tinyasr'), join(here, '..', 'resources', 'tinyasr')].find(p => existsSync(p)) ?? join(here, '..', 'resources', 'tinyasr');
+const dictation = new LocalDictation({
+  binary: tinyasrBinary,
+  models: tinyasrModels,
+  // a process of the app, listed among its processes, with no window
+  spawn: (file, args) => spawn(file, args, { stdio: 'pipe', windowsHide: true }),
+  lang: () => app.getLocale(),
+  later: (ms, fn) => {
+    const t = setTimeout(fn, ms);
+    return () => clearTimeout(t);
+  },
+  changed: () => window?.webContents.send('dictation-models'),
+});
 let overlay: BrowserWindow | null = null;
 const machine = new Machine({
   binary: connectBinary,
@@ -458,6 +476,12 @@ listen('file:show', (id) => {
     shell.showItemInFolder(target);
   }
 });
+
+handle('dictation:models', () => dictation.models(), []);
+handle('dictation:open', (model: unknown) => (typeof model === 'string' ? dictation.open(model) : false), false);
+handle('dictation:send', (pcm: unknown) => (typeof pcm === 'string' ? dictation.send(pcm) : null), null);
+handle('dictation:close', () => dictation.close(), null);
+listen('dictation:cancel', () => dictation.cancel());
 
 handle('machine:get', (): MachineView => machine.view(), null as unknown as MachineView);
 handle('machine:platform', () => ({
@@ -995,6 +1019,7 @@ if (!app.requestSingleInstanceLock()) {
     if (!stopping) {
       stopping = true;
       event.preventDefault();
+      dictation.stop();
       void machine.stop(true).finally(() => app.quit());
     }
   });

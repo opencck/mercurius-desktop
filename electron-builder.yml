@@ -18,6 +18,9 @@ files:
 extraResources:
   - from: resources/bin/${arch}
     to: bin
+  # the model of local dictation, its licence (GPL) and the address of its source (build/tinyasr.mjs)
+  - from: resources/tinyasr
+    to: tinyasr
   - from: resources/icon.png
     to: icon.png
 asar: true

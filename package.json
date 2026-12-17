@@ -15,6 +15,7 @@
     "lint": "eslint .",
     "check": "vue-tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json && eslint . && vitest run",
     "connect": "node build/connect.mjs --source",
+    "tinyasr": "node build/tinyasr.mjs --source",
     "dist": "npm run build && electron-builder --publish never"
   },
   "dependencies": {
@@ -27,7 +28,7 @@
     "@iconify/utils": "3.1.8",
     "@iconify/vue": "5.0.6",
     "@nuxt/ui": "4.13.1",
-    "@opencck/mercurius-ui": "git+https://github.com/opencck/mercurius-ui.git#7f922610c09cd4e6ccb8ceec636fc030dfb2a926",
+    "@opencck/mercurius-ui": "git+https://github.com/opencck/mercurius-ui.git#cc8746b53a650c6f3b0e7529da03963230489a62",
     "@types/node": "22.20.7",
     "@types/ws": "8.18.2",
     "@vitejs/plugin-vue": "6.1.1",

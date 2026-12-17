@@ -135,6 +135,18 @@ export interface Bridge {
   saveFile(path: string, name: string): Promise<SaveResult>;
   showSaved(id: number): void;
 
+  // the local dictation: the companion of this computer (spec: brief/client-app.md#локальная-диктовка)
+  localDictationModels(): Promise<{ id: string; title: string; traits: string[] }[]>;
+  /** starts a dictation of the model; false — the companion did not come up */
+  localDictationOpen(model: string): Promise<boolean>;
+  /** 16 kHz 16-bit mono in base64, up to two seconds; the text so far, null — no dictation */
+  localDictationSend(pcm: string): Promise<string | null>;
+  /** the whole text, null — none */
+  localDictationClose(): Promise<string | null>;
+  localDictationCancel(): void;
+  /** the companion fell for good or came back: the models are read again */
+  onLocalDictationModels(fn: () => void): () => void;
+
   // the access of the agent to this computer (the built-in machine client)
   machine(): Promise<MachineView>;
   onMachine(fn: (view: MachineView) => void): () => void;

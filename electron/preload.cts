@@ -88,6 +88,16 @@ const bridge: Bridge = {
     ipcRenderer.on('prefs', h);
     return () => { ipcRenderer.removeListener('prefs', h); };
   },
+  localDictationModels: () => ipcRenderer.invoke('dictation:models'),
+  localDictationOpen: (model) => ipcRenderer.invoke('dictation:open', String(model)),
+  localDictationSend: (pcm) => ipcRenderer.invoke('dictation:send', String(pcm)),
+  localDictationClose: () => ipcRenderer.invoke('dictation:close'),
+  localDictationCancel: () => ipcRenderer.send('dictation:cancel'),
+  onLocalDictationModels: (fn) => {
+    const h = (): void => fn();
+    ipcRenderer.on('dictation-models', h);
+    return () => ipcRenderer.removeListener('dictation-models', h);
+  },
   machine: () => ipcRenderer.invoke('machine:get'),
   onMachine: (fn) => {
     const h = (_e: IpcRendererEvent, view: MachineView) => fn(view);

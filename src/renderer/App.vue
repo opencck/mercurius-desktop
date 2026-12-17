@@ -12,6 +12,7 @@ import type { ShellMode } from '@opencck/mercurius-ui';
 import { clearDrafts, createImages, createSession, type OfflineStore, type Session } from '@opencck/mercurius-ui/app';
 import type { FileRef } from '@opencck/mercurius-ui/protocol';
 import { CARRIER_EDIT, type Capabilities } from '@opencck/mercurius-ui/carrier';
+import { LOCAL_DICTATION, type DictationModel } from '@opencck/mercurius-ui/app';
 import BotSignIn from './BotSignIn.vue';
 import DesktopSettings from './DesktopSettings.vue';
 import MachinePanel from './MachinePanel.vue';
@@ -37,6 +38,34 @@ provide(CARRIER_EDIT, {
   replaceMisspelling: (word) => bridge.replaceMisspelling(word),
   copyImage: () => bridge.copyImage(),
   onSpelling: (fn) => bridge.onSpelling(fn),
+});
+
+// spec: brief/client-app.md#локальная-диктовка (main repository) — the models of this computer and their stream: the
+//      sound goes to the companion through the main process and nowhere else
+let localModels: DictationModel[] = [];
+const localListeners = new Set<() => void>();
+const readLocalModels = async (): Promise<void> => {
+  localModels = (await bridge.localDictationModels().catch(() => [])).map(m => ({ ...m, local: true }));
+  localListeners.forEach(fn => fn());
+};
+void readLocalModels();
+bridge.onLocalDictationModels(() => void readLocalModels());
+provide(LOCAL_DICTATION, {
+  models: () => localModels,
+  changed: (fn) => {
+    localListeners.add(fn);
+    return () => localListeners.delete(fn);
+  },
+  open: async (model) => {
+    if (!(await bridge.localDictationOpen(model).catch(() => false))) {
+      return null;
+    }
+    return {
+      send: (pcm) => bridge.localDictationSend(pcm).catch(() => null),
+      close: () => bridge.localDictationClose().catch(() => null),
+      cancel: () => bridge.localDictationCancel(),
+    };
+  },
 });
 
 const signedIn = ref(false);

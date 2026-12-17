@@ -7,3 +7,4 @@ components.d.ts
 *.log
 resources/bin/
 release/
+resources/tinyasr/
