@@ -19,7 +19,7 @@ const BACKOFF = [1000, 2000, 5000, 15000, 30000, 60000];
 /** how long a soft stop may take before the child is ended */
 const STOP_WAIT = 5000;
 /** the strip of the screen stays this long after the last action of the agent: the client never says it is done */
-const SCREEN_QUIET = 20000;
+const SCREEN_QUIET = 10000;
 
 export type Spawner = (file: string, args: string[], env: Record<string, string>) => ChildProcessWithoutNullStreams;
 
