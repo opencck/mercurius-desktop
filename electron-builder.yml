@@ -55,6 +55,15 @@ mac:
   # no certificate: an ad-hoc signature, without which an arm64 app does not start at all; macOS still asks the person
   # to open it the first time (Gatekeeper)
   identity: '-'
+  # the hardened runtime gives silence instead of the microphone without the entitlement: the voice input of the page
+  # and the commands of the machine client (children of the app) take it through these files
+  # ref: references/hermes-agent/apps/desktop/electron-builder.config.cjs@e96221fa:L171, L183-L186 — the text of the
+  #      request and the two files of entitlements
+  hardenedRuntime: true
+  entitlements: resources/entitlements.mac.plist
+  entitlementsInherit: resources/entitlements.mac.inherit.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: Mercurius uses the microphone for voice input and for recordings you ask the agent to make on this computer.
   target:
     - target: dmg
       arch: [x64, arm64]

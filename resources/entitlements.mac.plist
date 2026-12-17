@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The app under the hardened runtime: what Electron needs (the three cs.* keys, as electron-builder gives by default)
+  and the microphone. Without audio-input macOS gives silence instead of sound, without a prompt.
+  ref: references/hermes-agent/apps/desktop/electron/entitlements.mac.plist@e96221fa:L4-L22 — the same keys; camera,
+       Apple Events, calendars and reminders are not taken: nothing of the app uses them
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+</dict>
+</plist>
