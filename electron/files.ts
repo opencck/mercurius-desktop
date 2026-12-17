@@ -11,7 +11,9 @@ const AUDIO = /^audio\/(webm|ogg|mpeg|mp4|aac|wav|x-wav|flac)$/;
 const VIDEO = /^video\/(mp4|webm)$/;
 /** the bound of what is shown as text, the one of the page (MAX_TEXT) */
 export const MAX_TEXT = 512 * 1024;
-const TIMEOUT = 30_000;
+const TIMEOUT = 300_000;
+/** the bound of a video, the one of the page (MAX_VIDEO) */
+export const MAX_VIDEO = 200_000_000;
 /** the server's bound of one upload */
 export const MAX_UPLOAD = 20_000_000;
 const UPLOAD_TIMEOUT = 120_000;
@@ -23,8 +25,8 @@ export async function fetchImage(base: string, path: unknown, want: unknown = 'm
   try {
     const res = await fetchFn(base + path, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT) });
     const type = (res.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
-    // a picture up to its bound, a sound and a video up to the bound of an upload
-    const bound = want === 'text' ? MAX_TEXT : IMAGE.test(type) ? MAX_IMAGE : AUDIO.test(type) || VIDEO.test(type) ? MAX_UPLOAD : 0;
+    // each kind up to its bound, a sound up to the bound of an upload
+    const bound = want === 'text' ? MAX_TEXT : IMAGE.test(type) ? MAX_IMAGE : VIDEO.test(type) ? MAX_VIDEO : AUDIO.test(type) ? MAX_UPLOAD : 0;
     if (!res.ok || bound === 0 || Number(res.headers.get('content-length') ?? '0') > bound) {
       return null;
     }
@@ -52,8 +54,8 @@ export async function putUpload(base: string, path: unknown, bytes: unknown, fet
 }
 
 /** a file of the agent bigger than this is not saved through the app */
-export const MAX_SAVE = 100 * 1024 * 1024;
-const SAVE_TIMEOUT = 300_000;
+export const MAX_SAVE = 2_000_000_000;
+const SAVE_TIMEOUT = 3_600_000;
 
 /** A file name the system takes: no folders, no characters Windows refuses, not empty. */
 export function safeName(name: unknown): string {
@@ -65,15 +67,28 @@ export function safeName(name: unknown): string {
   return clean === '' ? 'file' : clean;
 }
 
+/** The parts of a body, an error past `max` bytes. */
+async function* bounded(body: ReadableStream<Uint8Array>, max: number): AsyncGenerator<Uint8Array> {
+  let got = 0;
+  for await (const part of body) {
+    got += part.length;
+    if (got > max) {
+      throw new Error('the file is too big');
+    }
+    yield part;
+  }
+}
+
 /**
  * Saves a file of the agent behind its ticket where the person chose in the system dialog. `choose` gets the name to
- * suggest and gives a path (null — cancelled); `write` writes the bytes there. The page never names a path.
+ * suggest and gives a path (null — cancelled); `write` writes what comes there, part by part,
+ * never whole in the memory, and fails when the parts fail. The page never names a path.
  * spec: brief/client-app.md#носители-и-возможности (main repository) — files of the agent through the save dialog
  */
 export async function saveFile(
   base: string, path: unknown, name: unknown,
   choose: (suggested: string) => Promise<string | null>,
-  write: (target: string, bytes: Uint8Array) => Promise<void>,
+  write: (target: string, parts: AsyncIterable<Uint8Array>) => Promise<void>,
   fetchFn: typeof fetch = fetch,
 ): Promise<{ saved: false; cancelled: boolean } | { saved: true; target: string }> {
   if (typeof path !== 'string' || !TICKET.test(path)) {
@@ -85,14 +100,11 @@ export async function saveFile(
   }
   try {
     const res = await fetchFn(base + path, { redirect: 'error', signal: AbortSignal.timeout(SAVE_TIMEOUT) });
-    if (!res.ok || Number(res.headers.get('content-length') ?? '0') > MAX_SAVE) {
+    if (!res.ok || res.body === null || Number(res.headers.get('content-length') ?? '0') > MAX_SAVE) {
+      void res.body?.cancel();
       return { saved: false, cancelled: false };
     }
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.length > MAX_SAVE) {
-      return { saved: false, cancelled: false };
-    }
-    await write(target, bytes);
+    await write(target, bounded(res.body, MAX_SAVE));
     return { saved: true, target };
   } catch {
     return { saved: false, cancelled: false };

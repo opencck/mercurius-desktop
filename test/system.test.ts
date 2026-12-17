@@ -131,9 +131,12 @@ describe('saving a file of the agent', () => {
     const T = '/api/app/files/' + 'a'.repeat(32);
     const fetchFn = (() => Promise.resolve(new Response(new Uint8Array([1, 2, 3])))) as unknown as typeof fetch;
     const written: [string, number][] = [];
-    const write = (target: string, bytes: Uint8Array) => {
-      written.push([target, bytes.length]);
-      return Promise.resolve();
+    const write = async (target: string, parts: AsyncIterable<Uint8Array>) => {
+      let size = 0;
+      for await (const part of parts) {
+        size += part.length;
+      }
+      written.push([target, size]);
     };
     const suggested: string[] = [];
     const choose = (s: string) => {

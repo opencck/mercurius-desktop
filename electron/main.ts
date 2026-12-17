@@ -10,7 +10,7 @@ import {
 } from 'electron';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { readdir, rm, writeFile } from 'node:fs/promises';
+import { readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -396,8 +396,16 @@ handle('file:save', async (path: unknown, name: unknown): Promise<SaveResult> =>
       const r = await dialog.showSaveDialog(owner, { defaultPath: join(app.getPath('downloads'), suggested) });
       return r.canceled || r.filePath === undefined || r.filePath === '' ? null : r.filePath;
     },
-    async (target, bytes) => {
-      await writeFile(target, bytes);
+    async (target, parts) => {
+      // a download that breaks leaves nothing behind and does not spoil the file it was to replace
+      const part = target + '.part';
+      try {
+        await writeFile(part, parts);
+        await rename(part, target);
+      } catch (e) {
+        await rm(part, { force: true });
+        throw e;
+      }
       // a file from the internet keeps the mark of where it came from: Windows warns before running it
       if (process.platform === 'win32') {
         await writeFile(target + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\n').catch(() => undefined);

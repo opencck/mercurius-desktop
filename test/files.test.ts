@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchImage, MAX_IMAGE, MAX_UPLOAD, putUpload } from '../electron/files.js';
+import { fetchImage, MAX_IMAGE, MAX_UPLOAD, MAX_VIDEO, putUpload } from '../electron/files.js';
 
 const T = '/api/app/files/' + 'a'.repeat(43);
 
@@ -32,6 +32,14 @@ describe('pictures fetched by the main process', () => {
       return Promise.resolve(new Response(new Uint8Array([1]), { headers: { 'content-type': 'audio/webm;codecs=opus', 'content-length': length } }));
     }) as unknown as typeof fetch;
     expect(await fetchImage('https://a', T, 'media', fetchFn)).toEqual({ type: 'audio/webm', bytes: new Uint8Array([1]) });
+    expect(await fetchImage('https://big', T, 'media', fetchFn)).toBeNull();
+  });
+
+  it('fetches a video bigger than an upload, up to its own bound', async () => {
+    const fetchFn = ((url: string) => Promise.resolve(new Response(new Uint8Array([1]), {
+      headers: { 'content-type': 'video/mp4', 'content-length': String(url.includes('big') ? MAX_VIDEO + 1 : MAX_UPLOAD + 1) },
+    }))) as unknown as typeof fetch;
+    expect((await fetchImage('https://a', T, 'media', fetchFn))?.type).toBe('video/mp4');
     expect(await fetchImage('https://big', T, 'media', fetchFn)).toBeNull();
   });
 
