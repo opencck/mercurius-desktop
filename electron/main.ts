@@ -5,7 +5,7 @@
 // spec: brief/client-app.md#носители-и-возможности (main repository)
 // spec: brief/connections.md#клиент-для-рабочего-стола (main repository)
 import {
-  app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, safeStorage, screen, session, shell, Tray,
+  app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, protocol, safeStorage, screen, session, shell, Tray,
   type IpcMainEvent, type IpcMainInvokeEvent,
 } from 'electron';
 import { spawn } from 'node:child_process';
@@ -18,7 +18,7 @@ import { parseInvite, validServerKey } from '@opencck/mercurius-ui/protocol';
 import { Accounts, MAX_AGENTS, newAgentId, viewOf, type Agent, type AgentsState } from './accounts.js';
 import { entranceUrl, httpBase } from './address.js';
 import { desktopDial } from './dial.js';
-import { fetchImage, putUpload, saveFile } from './files.js';
+import { fetchImage, MEDIA_SCHEME, putFromDisk, putUpload, saveFile, streamMedia } from './files.js';
 import { generateKey } from './identity.js';
 import type { Cipher } from './keystore.js';
 import { LinkHub } from './links.js';
@@ -382,6 +382,35 @@ listen('link:close', (id) => links.close(id));
 
 handle('file:image', (path: unknown, want: unknown) => (account === null ? null : fetchImage(httpBase(account.server), path, want)), null);
 handle('file:upload', (path: unknown, bytes: unknown) => (account === null ? false : putUpload(httpBase(account.server), path, bytes)), false);
+
+// spec: brief/client-app.md#большие-файлы-чатов — a file of any size goes from the disk; the path is found by the preload from
+//       the file the person chose or dropped, the page itself never names one
+const uploads = new Map<number, AbortController>();
+handle('file:uploadDisk', async (id: unknown, path: unknown, disk: unknown, size: unknown): Promise<boolean> => {
+  const acc = account;
+  if (acc === null || typeof id !== 'number' || uploads.has(id)) {
+    return false;
+  }
+  const stop = new AbortController();
+  uploads.set(id, stop);
+  let told = 0;
+  try {
+    return await putFromDisk(httpBase(acc.server), path, disk, size, (sent) => {
+      const now = Date.now();
+      if (now - told > 200) {
+        told = now;
+        window?.webContents.send('upload', { upload: id, sent });
+      }
+    }, stop.signal);
+  } finally {
+    uploads.delete(id);
+  }
+}, false);
+listen('file:uploadStop', (id) => {
+  if (typeof id === 'number') {
+    uploads.get(id)?.abort();
+  }
+});
 
 // spec: brief/client-app.md#носители-и-возможности — a file of the agent is saved where the person chose in the dialog
 handle('file:save', async (path: unknown, name: unknown): Promise<SaveResult> => {
@@ -940,7 +969,10 @@ if (!app.requestSingleInstanceLock()) {
       void machine.stop(true).finally(() => app.quit());
     }
   });
+  // spec: brief/client-app.md#видео-в-чате — the page connects nowhere: its player asks this scheme, the main process the agent
+  protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true } }]);
   void app.whenReady().then(async () => {
+    protocol.handle(MEDIA_SCHEME, request => streamMedia(account === null ? null : httpBase(account.server), request));
     // spec: brief/client-app.md#голос-в-клиентском-приложении — the microphone for the app's own page (the person
     //       still pressed the record button) and writing a text to the clipboard for its "copy" buttons; every other
     //       permission and every other page — no

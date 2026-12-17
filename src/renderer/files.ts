@@ -15,13 +15,27 @@ export function bridgeFetch(image: Bridge['image']): FetchImage {
   };
 }
 
-/** Hands the bytes of an upload to the main process, which sends them to the agent. */
-export function bridgePut(upload: Bridge['upload']): PutFile {
-  return async (path, file) => {
-    if (file.size > MAX_UPLOAD || file.blob.size !== file.size) {
+/**
+ * Hands an upload to the main process: a file of the disk by itself, of any size, and what is only in the page (pasted,
+ * recorded) as bytes.
+ */
+export function bridgePut(bridge: Pick<Bridge, 'upload' | 'uploadFile'>): PutFile {
+  return async (path, file, sent, signal) => {
+    if (signal?.aborted === true || file.blob.size !== file.size) {
+      return false;
+    }
+    const going = file.blob instanceof File ? bridge.uploadFile(path, file.blob, n => sent?.(n)) : null;
+    if (going !== null) {
+      signal?.addEventListener('abort', () => going.stop(), { once: true });
+      return going.done.catch(() => false);
+    }
+    if (file.size > MAX_UPLOAD) {
       return false;
     }
     const bytes = new Uint8Array(await file.blob.arrayBuffer());
-    return upload(path, bytes).catch(() => false);
+    return bridge.upload(path, bytes).catch(() => false);
   };
 }
+
+/** The address a player reads a file of the agent by parts from: the main process asks the agent. */
+export const mediaAddress = (path: string | null): string | null => (path === null ? null : 'agent-media://file' + path);

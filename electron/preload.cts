@@ -1,7 +1,36 @@
 // The only door between the page and the main process: a few calls with plain arguments (contextIsolation, sandbox).
 // The texts of the links are passed as they are; the main process checks everything again.
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { Bridge, DesktopPrefsView, LinkEvent, MachineView } from '../src/shared/bridge.js';
+
+let uploadNext = 0;
+
+/**
+ * Sends a file the person chose or dropped, from the disk; null — the file is not on the disk (pasted, recorded). Its path
+ * is found here and goes to the main process only: the page cannot name one.
+ */
+function uploadFile(path: string, file: File, sent: (bytes: number) => void): { done: Promise<boolean>; stop: () => void } | null {
+  let disk = '';
+  try {
+    disk = webUtils.getPathForFile(file);
+  } catch {
+    // not a file of the system
+  }
+  if (disk === '') {
+    return null;
+  }
+  const id = ++uploadNext;
+  const h = (_e: IpcRendererEvent, event: { upload: number; sent: number }): void => {
+    if (event.upload === id) {
+      sent(event.sent);
+    }
+  };
+  ipcRenderer.on('upload', h);
+  return {
+    done: (ipcRenderer.invoke('file:uploadDisk', id, String(path), disk, file.size) as Promise<boolean>).finally(() => ipcRenderer.removeListener('upload', h)),
+    stop: () => { ipcRenderer.send('file:uploadStop', id); },
+  };
+}
 
 const bridge: Bridge = {
   account: () => ipcRenderer.invoke('account:get'),
@@ -17,6 +46,7 @@ const bridge: Bridge = {
   },
   image: (path, want) => ipcRenderer.invoke('file:image', String(path), want === 'text' ? 'text' : 'media'),
   upload: (path, bytes) => ipcRenderer.invoke('file:upload', String(path), bytes instanceof Uint8Array ? bytes : new Uint8Array()),
+  uploadFile,
 
   agents: () => ipcRenderer.invoke('agents:get'),
   selectAgent: (id) => ipcRenderer.invoke('agents:select', String(id)),

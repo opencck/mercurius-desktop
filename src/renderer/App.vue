@@ -15,7 +15,7 @@ import BotSignIn from './BotSignIn.vue';
 import DesktopSettings from './DesktopSettings.vue';
 import MachinePanel from './MachinePanel.vue';
 import { desktopCapabilities } from './capabilities.js';
-import { bridgeFetch, bridgePut } from './files.js';
+import { bridgeFetch, bridgePut, mediaAddress } from './files.js';
 import { ipcDial } from './ipc-dial.js';
 import type { AgentView, MachineView } from '../shared/bridge.js';
 import { watchNotices } from './notices.js';
@@ -56,7 +56,8 @@ const machineOnline = computed(() => machine.value !== null && machine.value.ena
 /** the last file saved, to show in its folder */
 const savedFile = ref<{ id: number; name: string } | null>(null);
 
-const images = createImages((chat, file) => session.value!.fileUrl(chat, file), bridgeFetch(path => bridge.image(path)));
+const images = createImages((chat, file) => session.value!.fileUrl(chat, file), bridgeFetch((path, want) => bridge.image(path, want)), undefined,
+  async (chat, file) => mediaAddress(await session.value!.streamUrl(chat, file)));
 const agent = computed(() => session.value?.agent.value ?? null);
 const shellState = computed(() => (agent.value === null ? 'connecting' : agent.value.connection));
 
@@ -80,7 +81,7 @@ function connect(address: string): void {
   server.value = address;
   const s = createSession({
     server: address,
-    putFile: bridgePut((path, bytes) => bridge.upload(path, bytes)),
+    putFile: bridgePut(bridge),
     ...(capabilities.value.encryptedStore ? { offline: offlineStore } : {}),
     dial: ipcDial(bridge, (policy) => s.usePolicy(policy)),
     onState: (next) => {

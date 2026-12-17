@@ -10,8 +10,8 @@ const policy = new Map((/http-equiv="Content-Security-Policy" content="([^"]+)"/
 
 // spec: brief/client-app.md#видео-в-чате (main repository)
 describe('the policy of the page', () => {
-  it('lets the page play a sound and a video it made itself, and nothing from the network', () => {
-    expect(policy.get('media-src')).toEqual(['blob:']);
+  it('lets the page play a sound and a video it made itself or the main process brings, and nothing from the network', () => {
+    expect(policy.get('media-src')).toEqual(['blob:', 'agent-media:']);
     expect(policy.get('img-src')).toContain('blob:');
     expect(policy.get('default-src')).toEqual(["'none'"]);
     expect(policy.get('connect-src')).toEqual(["'none'"]);

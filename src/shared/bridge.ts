@@ -95,6 +95,8 @@ export interface Bridge {
   image(path: string, want?: 'media' | 'text'): Promise<ImageBytes>;
   /** sends the bytes of an upload to its ticket path; true — the agent took them */
   upload(path: string, bytes: Uint8Array): Promise<boolean>;
+  /** sends a file of the disk of any size, read as it goes; null — the file is not on the disk */
+  uploadFile(path: string, file: File, sent: (bytes: number) => void): { done: Promise<boolean>; stop: () => void } | null;
 
   // several agents (В9)
   agents(): Promise<AgentsView>;
