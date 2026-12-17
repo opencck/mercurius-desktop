@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { latest, newer, releaseOf, sameRelease, updateWay } from '../electron/update.js';
+import { latest, macDownload, newer, releaseOf, sameRelease, updateWay } from '../electron/update.js';
 
 describe('a newer version of the desktop client', () => {
   it('compares versions by their numbers', () => {
@@ -16,6 +16,15 @@ describe('a newer version of the desktop client', () => {
     expect(releaseOf({ tag_name: 'v0.2.0', draft: true })).toBeNull();
     expect(releaseOf({ tag_name: 'v0.2.0', prerelease: true })).toBeNull();
     expect(releaseOf({ tag_name: 'v0.2.0/../x' })).toBeNull();
+  });
+
+  // the release page offers two images for macOS: an Intel one taken on Apple Silicon runs under Rosetta and drags;
+  // the app names the right one itself, also when it runs translated now
+  it('gives macOS the image of the processor of the computer', () => {
+    expect(macDownload('v0.11.2', 'arm64', false)).toBe('https://github.com/opencck/mercurius-desktop/releases/download/v0.11.2/mercurius-desktop-0.11.2-mac-arm64.dmg');
+    expect(macDownload('v0.11.2', 'x64', true), 'an Intel build under Rosetta').toBe('https://github.com/opencck/mercurius-desktop/releases/download/v0.11.2/mercurius-desktop-0.11.2-mac-arm64.dmg');
+    expect(macDownload('v0.11.2', 'x64', false)).toBe('https://github.com/opencck/mercurius-desktop/releases/download/v0.11.2/mercurius-desktop-0.11.2-mac-x64.dmg');
+    expect(macDownload('v0.11.2/../x', 'arm64', false)).toBeNull();
   });
 
   it('asks the fixed address and takes nothing else', async () => {

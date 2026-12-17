@@ -26,7 +26,7 @@ import { loginFetch } from './login.js';
 import { OfflineFiles } from './offline-store.js';
 import { changed, Machine, widens } from './machine.js';
 import updater from 'electron-updater';
-import { EVERY, latest, newer, sameRelease, updateWay, type Release, type UpdateWay } from './update.js';
+import { EVERY, latest, macDownload, newer, sameRelease, updateWay, type Release, type UpdateWay } from './update.js';
 import { pageMay } from './permissions.js';
 import { EditGate, isEditCommand, spellingOf } from './edit.js';
 import { isPagePref, loadPrefs, placeOf, savePrefs, type Prefs } from './prefs.js';
@@ -627,10 +627,33 @@ function watchReleases(): void {
   }
 }
 
-/** The page of the release, built from its tag: the person downloads and installs it themselves. */
+/**
+ * The page of the release, built from its tag: the person downloads and installs it themselves. On macOS — the image
+ * of this processor at once: of the two on the page, an Intel one on Apple Silicon runs under Rosetta and drags.
+ */
 function openRelease(): void {
   if (release !== null) {
-    void shell.openExternal(release.url);
+    const image = process.platform === 'darwin' ? macDownload(release.version, process.arch, app.runningUnderARM64Translation) : null;
+    void shell.openExternal(image ?? release.url);
+  }
+}
+
+/** An Intel build started on Apple Silicon runs under Rosetta and drags: the person is told and offered the right one. */
+async function warnTranslated(): Promise<void> {
+  if (process.platform !== 'darwin' || !app.runningUnderARM64Translation || !app.isPackaged) {
+    return;
+  }
+  const image = macDownload('v' + app.getVersion(), 'arm64', true);
+  const r = await dialog.showMessageBox({
+    type: 'warning', noLink: true, defaultId: 0, cancelId: 1, title: 'Mercurius',
+    buttons: ru() ? ['Скачать для Apple Silicon', 'Позже'] : ['Download for Apple Silicon', 'Later'],
+    message: ru() ? 'Установлена версия для Intel' : 'The Intel version is installed',
+    detail: ru()
+      ? 'На этом Mac с процессором Apple она работает через Rosetta и заметно тормозит. Скачайте образ arm64 и установите его поверх.'
+      : 'On this Mac with an Apple processor it runs through Rosetta and is noticeably slow. Download the arm64 image and install it over this one.',
+  });
+  if (r.response === 0 && image !== null) {
+    void shell.openExternal(image);
   }
 }
 listen('update:open', () => openRelease());
@@ -1012,6 +1035,7 @@ if (!app.requestSingleInstanceLock()) {
     applyPrefs();
     machine.resume();
     watchReleases();
+    void warnTranslated();
     // started with the system: in the tray, without the window
     const hidden = process.argv.includes(HIDDEN) || (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
     createWindow(!(hidden && tray !== null));

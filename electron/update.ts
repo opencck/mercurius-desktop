@@ -86,3 +86,16 @@ export function updateWay(platform: NodeJS.Platform, env: Record<string, string 
 export function sameRelease(offered: Release | null, found: string): boolean {
   return offered !== null && offered.version === 'v' + found;
 }
+
+/**
+ * The image of a release for macOS that fits the processor: the release page offers two, and an Intel one taken on
+ * Apple Silicon runs under Rosetta and drags. `translated` — this app is an Intel build running under Rosetta now
+ * (`app.runningUnderARM64Translation`): the computer is Apple Silicon all the same. null — not a tag of a release.
+ */
+export function macDownload(tag: string, arch: string, translated: boolean): string | null {
+  if (!TAG.test(tag)) {
+    return null;
+  }
+  const cpu = arch === 'arm64' || translated ? 'arm64' : 'x64';
+  return `https://github.com/${REPOSITORY}/releases/download/${tag}/mercurius-desktop-${tag.slice(1)}-mac-${cpu}.dmg`;
+}
