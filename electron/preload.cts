@@ -137,6 +137,16 @@ const bridge: Bridge = {
   windowPointer: () => ipcRenderer.invoke('windows:pointer'),
   windowPlace: () => ipcRenderer.invoke('windows:place'),
   windowSetPlace: (place) => { ipcRenderer.send('windows:setPlace', JSON.parse(JSON.stringify(place ?? null)) as unknown); },
+  windowCloseOther: (id) => { ipcRenderer.send('windows:closeOther', String(id)); },
+  onWindowClosed: (fn) => {
+    const h = (_e: IpcRendererEvent, id: unknown): void => {
+      if (typeof id === 'string') {
+        fn(id);
+      }
+    };
+    ipcRenderer.on('window-closed', h);
+    return () => { ipcRenderer.removeListener('window-closed', h); };
+  },
   onWindowMoved: (fn) => {
     const h = (): void => fn();
     ipcRenderer.on('window-moved', h);

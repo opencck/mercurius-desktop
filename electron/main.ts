@@ -975,6 +975,14 @@ listen('windows:focus', (id) => {
     focusWindow(open.win);
   }
 });
+// the first window switched the project: the windows of the one before close, their records kept
+listen('windows:closeOther', (id) => {
+  const other = [...pages.values()].find(p => p.id === id);
+  if (caller?.id === 'main' && other !== undefined && other.id !== 'main') {
+    letGo.add(other.win);
+    other.win.close();
+  }
+});
 listen('windows:close', () => {
   const p = caller;
   if (p !== null && p.id !== 'main') {
@@ -1135,10 +1143,17 @@ function createPage(id: string, visible: boolean, bounds: Rect | null, maximized
       }
     });
   }
-  // closing a window closes the app: to the tray when the person chose so, else it quits; a window its page let go
-  // (its last tab left) just closes
+  // closing the first window closes the app: to the tray when the person chose so, else it quits; another window just
+  // closes, with its tabs — the first window forgets it; a window the app let go (its last tab left, another project)
+  // closes and is kept
   win.on('close', (event) => {
     if (quitting || letGo.has(win)) {
+      return;
+    }
+    if (id !== 'main') {
+      if (window !== null && !window.isDestroyed()) {
+        window.webContents.send('window-closed', id);
+      }
       return;
     }
     event.preventDefault();

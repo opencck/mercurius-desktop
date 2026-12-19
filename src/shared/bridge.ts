@@ -190,4 +190,8 @@ export interface Bridge {
   windowPlace(): Promise<unknown>;
   windowSetPlace(place: unknown): void;
   onWindowMoved(fn: () => void): () => void;
+  /** Closes another window of the app, kept (the first window switched the project). */
+  windowCloseOther(id: string): void;
+  /** The person closed another window of the app (told to the first window). */
+  onWindowClosed(fn: (id: string) => void): () => void;
 }

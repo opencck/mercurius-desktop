@@ -22,5 +22,7 @@ export function desktopWindowHost(bridge: Bridge, search: string): WindowHost {
     place: async () => decodePlace(await bridge.windowPlace().catch(() => null)),
     setPlace: (place) => bridge.windowSetPlace(place),
     onMoved: (fn) => bridge.onWindowMoved(fn),
+    closeOther: (other) => bridge.windowCloseOther(other),
+    onClosed: (fn) => bridge.onWindowClosed(fn),
   };
 }
