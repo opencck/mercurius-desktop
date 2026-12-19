@@ -177,4 +177,17 @@ export interface Bridge {
   offlineWrite(key: string, value: unknown): Promise<void>;
   offlineRemove(key: string): Promise<void>;
   offlineClear(): Promise<void>;
+
+  // spec: brief/client-app.md#окна-приложения (main repository) — the windows of the app
+  /** Opens a window of the app (or brings it forward): at a point of the desktop, else at its place. */
+  windowOpen(id: string, at: { x: number; y: number } | null, place: unknown): Promise<void>;
+  windowFocus(id: string): void;
+  /** This window goes: its last tab left. */
+  windowClose(): void;
+  /** Where the pointer is and whether it is over a window of the app. */
+  windowPointer(): Promise<{ at: { x: number; y: number }; over: boolean } | null>;
+  /** Where this window stands: its screen and its place there in shares. */
+  windowPlace(): Promise<unknown>;
+  windowSetPlace(place: unknown): void;
+  onWindowMoved(fn: () => void): () => void;
 }

@@ -14,7 +14,7 @@ import { readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseInvite, validServerKey } from '@opencck/mercurius-ui/protocol';
+import { decodePlace, parseInvite, validServerKey, type WindowPlace } from '@opencck/mercurius-ui/protocol';
 import { Accounts, MAX_AGENTS, newAgentId, viewOf, type Agent, type AgentsState } from './accounts.js';
 import { entranceUrl, httpBase } from './address.js';
 import { desktopDial } from './dial.js';
@@ -31,6 +31,7 @@ import { EVERY, latest, macDownload, newer, sameRelease, updateWay, type Release
 import { pageMay } from './permissions.js';
 import { EditGate, isEditCommand, spellingOf } from './edit.js';
 import { isPagePref, loadPrefs, placeOf, savePrefs, type Prefs } from './prefs.js';
+import { boundsAtPoint, boundsOfPlace, MIN_HEIGHT, MIN_WIDTH, over, placeOfBounds, type Rect } from './window-place.js';
 import type { AccountView, AgentsView, DesktopPrefsView, MachineChange, MachineView, SaveResult, SignInResult } from '../src/shared/bridge.js';
 
 const MAX_LINE = 2_000;
@@ -50,7 +51,37 @@ const pageUrl = pathToFileURL(page).href;
 const icon = [join(process.resourcesPath ?? '', 'icon.png'), join(here, '..', 'resources', 'icon.png')].find(p => existsSync(p)) ?? join(here, '..', 'resources', 'icon.png');
 const userData = app.getPath('userData');
 
+/** the first window of the app */
 let window: BrowserWindow | null = null;
+/**
+ * A page of the app: a window of the system with its own links to the agent and its own menu of the right button. The
+ * first window is `main`; the others are windows of the member the page opened (a tab dragged out, a menu).
+ * spec: brief/client-app.md#окна-приложения (main repository)
+ * ref: references/hermes-agent/apps/desktop/electron/main.ts@e96221fa:L11948-L12080 (sessionWindows) — a registry of
+ *      the windows of the app by their id, opening one again brings it forward, each with the page of the app
+ */
+type Page = { win: BrowserWindow; id: string; links: LinkHub; edit: EditGate };
+/** the pages by the id of their webContents */
+const pages = new Map<number, Page>();
+/** windows a page closed itself (its last tab left): their closing is not the closing of the app */
+const letGo = new WeakSet<BrowserWindow>();
+/** the page whose call the main process serves now: read at the start of a handler */
+let caller: Page | null = null;
+const WINDOW_ID = /^[a-z0-9-]{1,32}$/;
+const MAX_WINDOWS = 16;
+/** Tells every page of the app. */
+function send(channel: string, ...args: unknown[]): void {
+  for (const p of pages.values()) {
+    if (!p.win.isDestroyed()) {
+      p.win.webContents.send(channel, ...args);
+    }
+  }
+}
+/** The window a dialog belongs to: the page in front, else the first window. */
+function owner(): BrowserWindow | null {
+  const focused = BrowserWindow.getFocusedWindow();
+  return focused !== null && [...pages.values()].some(p => p.win === focused) ? focused : window;
+}
 let tray: Tray | null = null;
 let quitting = false;
 /** the agents saved on this computer */
@@ -98,7 +129,7 @@ const dictation = new LocalDictation({
     const t = setTimeout(fn, ms);
     return () => clearTimeout(t);
   },
-  changed: () => window?.webContents.send('dictation-models'),
+  changed: () => send('dictation-models'),
 });
 let overlay: BrowserWindow | null = null;
 const machine = new Machine({
@@ -109,7 +140,7 @@ const machine = new Machine({
   // a visible child: its own window on no system, but it is listed among the processes and stops with the app
   spawn: (file, args, env) => spawn(file, args, { stdio: 'pipe', windowsHide: true, env: { ...process.env, ...env } }),
   changed: (view) => {
-    window?.webContents.send('machine', view);
+    send('machine', view);
     showOverlay(view.screenActive, view.audioActive);
     updateTray();
   },
@@ -162,13 +193,15 @@ async function confirm(message: string, detail: string): Promise<boolean> {
     type: 'warning' as const, buttons: ru() ? ['Разрешить', 'Отмена'] : ['Allow', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
     title: 'Mercurius', message, detail,
   };
-  const r = window === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(window, options);
+  const parent = owner();
+  const r = parent === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(parent, options);
   return r.response === 0;
 }
 
 async function pickFolder(): Promise<string | null> {
   const options = { properties: ['openDirectory' as const, 'createDirectory' as const] };
-  const r = window === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(window, options);
+  const parent = owner();
+  const r = parent === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(parent, options);
   return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]!;
 }
 /** one store per agent for the whole run: its writes and its wipe are in one queue, so a wipe is never undone */
@@ -194,20 +227,34 @@ function onDisk<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-const links = new LinkHub((event) => {
-  if (event.kind === 'closed' && event.refused !== null) {
-    // a revoked key (401) or one never saved is forgotten; a device refused for another reason (a changed server key
-    // or address) keeps its saved key and is dialled again at the next start
-    if ((event.refused === 401 || !remembered) && account !== null) {
-      void forgetAgent(account.id);
+/** The links of a page: its events go to that page only. */
+function linksOf(contents: Electron.WebContents): LinkHub {
+  return new LinkHub((event) => {
+    if (event.kind === 'closed' && event.refused !== null) {
+      // a revoked key (401) or one never saved is forgotten; a device refused for another reason (a changed server key
+      // or address) keeps its saved key and is dialled again at the next start
+      if ((event.refused === 401 || !remembered) && account !== null) {
+        void forgetAgent(account.id);
+      }
+    }
+    if (!contents.isDestroyed()) {
+      contents.send('link', event);
+    }
+  });
+}
+
+/**
+ * Shows an agent of the list (or none): the links of the one before close, its kept chats stay on the disk. The other
+ * windows were windows of that agent: they close, the first window brings up those of the new one.
+ */
+function show(agent: Agent | null): void {
+  for (const p of [...pages.values()]) {
+    p.links.closeAll();
+    if (p.id !== 'main') {
+      letGo.add(p.win);
+      p.win.close();
     }
   }
-  window?.webContents.send('link', event);
-});
-
-/** Shows an agent of the list (or none): the link of the one before closes, its kept chats stay on the disk. */
-function show(agent: Agent | null): void {
-  links.closeAll();
   account = agent;
   enroll = undefined;
   pendingKey = null;
@@ -253,19 +300,34 @@ function startDevice(server: string, privatePem: string, serverKey: string, code
   return { ok: true, remembered: false, server };
 }
 
-/** Only our own page may call the main process. */
+/** Only our own page may call the main process: in one of the windows of the app, at its address. */
 function fromPage(event: IpcMainInvokeEvent | IpcMainEvent): boolean {
-  return event.senderFrame?.url === pageUrl && event.sender === window?.webContents;
+  return (event.senderFrame?.url ?? '').split('?')[0] === pageUrl && pages.has(event.sender.id);
 }
 
 function handle<A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>, refused: R): void {
-  ipcMain.handle(channel, (event, ...args) => (fromPage(event) ? fn(...(args as A)) : refused));
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!fromPage(event)) {
+      return refused;
+    }
+    caller = pages.get(event.sender.id) ?? null;
+    try {
+      return fn(...(args as A));
+    } finally {
+      caller = null;
+    }
+  });
 }
 
 function listen(channel: string, fn: (...args: unknown[]) => void): void {
   ipcMain.on(channel, (event, ...args: unknown[]) => {
     if (fromPage(event)) {
-      fn(...args);
+      caller = pages.get(event.sender.id) ?? null;
+      try {
+        fn(...args);
+      } finally {
+        caller = null;
+      }
     }
   });
 }
@@ -361,7 +423,8 @@ handle('login:enroll', (server: unknown, code: unknown, serverKey: unknown): Sig
 
 handle('link:open', (): number => {
   const acc = account;
-  if (acc === null) {
+  const links = caller?.links;
+  if (acc === null || links === undefined) {
     return 0;
   }
   let id = 0;
@@ -397,10 +460,10 @@ handle('link:open', (): number => {
 }, 0);
 
 listen('link:send', (id, text) => {
-  links.send(id, text);
+  caller?.links.send(id, text);
 });
 
-listen('link:close', (id) => links.close(id));
+listen('link:close', (id) => caller?.links.close(id));
 
 handle('file:image', (path: unknown, want: unknown) => (account === null ? null : fetchImage(httpBase(account.server), path, want)), null);
 handle('file:upload', (path: unknown, bytes: unknown) => (account === null ? false : putUpload(httpBase(account.server), path, bytes)), false);
@@ -415,13 +478,16 @@ handle('file:uploadDisk', async (id: unknown, path: unknown, disk: unknown, size
   }
   const stop = new AbortController();
   uploads.set(id, stop);
+  const to = caller?.win.webContents;
   let told = 0;
   try {
     return await putFromDisk(httpBase(acc.server), path, disk, size, (sent) => {
       const now = Date.now();
       if (now - told > 200) {
         told = now;
-        window?.webContents.send('upload', { upload: id, sent });
+        if (to !== undefined && !to.isDestroyed()) {
+          to.send('upload', { upload: id, sent });
+        }
       }
     }, stop.signal);
   } finally {
@@ -437,14 +503,14 @@ listen('file:uploadStop', (id) => {
 // spec: brief/client-app.md#носители-и-возможности — a file of the agent is saved where the person chose in the dialog
 handle('file:save', async (path: unknown, name: unknown): Promise<SaveResult> => {
   const acc = account;
-  if (acc === null || window === null) {
+  const parent = caller?.win ?? window;
+  if (acc === null || parent === null) {
     return { saved: false, cancelled: false };
   }
-  const owner = window;
   const got = await saveFile(
     httpBase(acc.server), path, name,
     async (suggested) => {
-      const r = await dialog.showSaveDialog(owner, { defaultPath: join(app.getPath('downloads'), suggested) });
+      const r = await dialog.showSaveDialog(parent, { defaultPath: join(app.getPath('downloads'), suggested) });
       return r.canceled || r.filePath === undefined || r.filePath === '' ? null : r.filePath;
     },
     async (target, parts) => {
@@ -605,7 +671,7 @@ function prefsView(): DesktopPrefsView {
 
 /** The settings and the state of an update changed: the page shows them again. */
 function pushPrefs(): void {
-  window?.webContents.send('prefs', prefsView());
+  send('prefs', prefsView());
 }
 
 // --- a newer version: asked of the releases once a day, offered in the settings, the tray and a notification; installed
@@ -721,7 +787,8 @@ async function installRelease(): Promise<void> {
       ? 'Приложение скачает её из выпусков GitHub, проверит и перезапустится. Доступ агента к этому компьютеру прервётся на время перезапуска.'
       : 'The app downloads it from the releases on GitHub, checks it and restarts. The access of the agent to this computer stops while it restarts.',
   };
-  const answer = window === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(window, options);
+  const parent = owner();
+  const answer = parent === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(parent, options);
   if (answer.response !== 0) {
     return;
   }
@@ -764,8 +831,8 @@ function applyPrefs(): void {
   globalShortcut.unregister(SHORTCUT);
   if (prefs.shortcut) {
     globalShortcut.register(SHORTCUT, () => {
-      if (window?.isVisible() === true && window.isFocused()) {
-        window.hide();
+      if ([...pages.values()].some(p => p.win.isVisible() && p.win.isFocused())) {
+        hideAll();
       } else {
         bringBack();
       }
@@ -793,27 +860,31 @@ let lastNotice = 0;
 // The menu of the right button: the page draws it, the main process does what only it can — the clipboard, the spelling,
 // the bytes of a picture — once and only just after its own context-menu event of the window.
 // spec: brief/client-app.md#вид-чат (main repository) — меню правой кнопки
-const editGate = new EditGate();
 listen('edit:command', (command) => {
-  if (isEditCommand(command) && window !== null && editGate.take() !== null) {
-    window.webContents[command]();
+  const p = caller;
+  if (isEditCommand(command) && p !== null && p.edit.take() !== null) {
+    p.win.webContents[command]();
   }
 });
 listen('edit:replace', (word) => {
-  if (typeof word === 'string' && word !== '' && word.length <= 100 && window !== null && editGate.take() !== null) {
-    window.webContents.replaceMisspelling(word);
+  const p = caller;
+  if (typeof word === 'string' && word !== '' && word.length <= 100 && p !== null && p.edit.take() !== null) {
+    p.win.webContents.replaceMisspelling(word);
   }
 });
 listen('edit:copyImage', () => {
-  const point = window === null ? null : editGate.take();
+  const p = caller;
+  const point = p === null ? null : p.edit.take();
   if (point !== null) {
-    window?.webContents.copyImageAt(point.x, point.y);
+    p?.win.webContents.copyImageAt(point.x, point.y);
   }
 });
 
 listen('system:notify', (n) => {
   const now = Date.now();
-  if (!prefs.notifications || !Notification.isSupported() || (window?.isVisible() === true && window.isFocused()) || now - lastNotice < NOTICE_EVERY || account === null) {
+  // every window hears the same agent: only the first one tells, and not while a window of the app is in front
+  if (caller?.id !== 'main' || !prefs.notifications || !Notification.isSupported() || [...pages.values()].some(p => p.win.isVisible() && p.win.isFocused())
+    || now - lastNotice < NOTICE_EVERY || account === null) {
     return;
   }
   lastNotice = now;
@@ -840,20 +911,103 @@ listen('system:notify', (n) => {
   notice.show();
 });
 
-/** Shows the window in front, made again if it was closed. */
+/** Shows the windows of the app, the first one in front, made again if it was closed. */
 function bringBack(): void {
   if (window === null) {
     createWindow(true);
     return;
   }
-  if (window.isMinimized()) {
-    window.restore();
+  for (const p of pages.values()) {
+    if (p.win !== window && !p.win.isVisible()) {
+      p.win.showInactive();
+    }
+  }
+  focusWindow(window);
+}
+
+/** A window in front and taking the keyboard. */
+function focusWindow(win: BrowserWindow): void {
+  if (win.isMinimized()) {
+    win.restore();
   }
   // ref: references/hermes-agent/apps/desktop/electron/minimize-to-tray.ts@e96221fa:L95-L99 (restoreHidden) — on
   //      Windows a window shown inactive can come back dead to input: show and focus it
-  window.show();
-  window.focus();
+  win.show();
+  win.focus();
 }
+
+/** Hides every window of the app (to the tray). */
+function hideAll(): void {
+  for (const p of pages.values()) {
+    p.win.hide();
+  }
+}
+
+// --- the windows of the app: opened by a page, placed on their screens, closed by their page
+// spec: brief/client-app.md#окна-приложения (main repository)
+const point = (v: unknown): { x: number; y: number } | null => {
+  const o = typeof v === 'object' && v !== null ? v as Record<string, unknown> : null;
+  return o !== null && Number.isFinite(o.x) && Number.isFinite(o.y) && Math.abs(o.x as number) < 100_000 && Math.abs(o.y as number) < 100_000
+    ? { x: Math.round(o.x as number), y: Math.round(o.y as number) } : null;
+};
+const areas = (): Rect[] => screen.getAllDisplays().map(d => d.workArea);
+function openWindow(id: unknown, at: unknown, place: unknown): void {
+  if (typeof id !== 'string' || !WINDOW_ID.test(id) || id === 'main') {
+    return;
+  }
+  const open = [...pages.values()].find(p => p.id === id);
+  if (open !== undefined) {
+    focusWindow(open.win);
+    return;
+  }
+  if (pages.size >= MAX_WINDOWS) {
+    return;
+  }
+  const where = point(at);
+  const kept: WindowPlace | null = decodePlace(place);
+  const bounds = where !== null ? boundsAtPoint(where, { width: 1100, height: 760 }, areas()) : kept !== null ? boundsOfPlace(kept, areas()) : null;
+  createPage(id, true, bounds, where === null && kept?.maximized === true);
+}
+handle('windows:open', (id: unknown, at: unknown, place: unknown) => openWindow(id, at, place), undefined);
+listen('windows:focus', (id) => {
+  const open = [...pages.values()].find(p => p.id === id);
+  if (open !== undefined) {
+    focusWindow(open.win);
+  }
+});
+listen('windows:close', () => {
+  const p = caller;
+  if (p !== null && p.id !== 'main') {
+    letGo.add(p.win);
+    p.win.close();
+  }
+});
+handle('windows:pointer', () => {
+  const at = screen.getCursorScreenPoint();
+  return { at, over: over(at, [...pages.values()].filter(p => p.win.isVisible() && !p.win.isMinimized()).map(p => p.win.getBounds())) };
+}, null);
+handle('windows:place', (): WindowPlace | null => {
+  const p = caller;
+  if (p === null) {
+    return null;
+  }
+  const b = p.win.getNormalBounds();
+  return placeOfBounds(b, screen.getDisplayMatching(b).workArea, p.win.isMaximized());
+}, null);
+listen('windows:setPlace', (raw) => {
+  const p = caller;
+  const place = decodePlace(raw);
+  const b = place === null ? null : boundsOfPlace(place, areas());
+  if (p !== null && place !== null && b !== null) {
+    if (p.win.isMaximized()) {
+      p.win.unmaximize();
+    }
+    p.win.setBounds(b);
+    if (place.maximized) {
+      p.win.maximize();
+    }
+  }
+});
 
 function updateTray(): void {
   if (tray === null) {
@@ -934,12 +1088,20 @@ function rememberBounds(): void {
 
 function createWindow(visible: boolean): void {
   const place = placeOf(prefs.bounds, screen.getAllDisplays().map(d => d.workArea));
-  window = new BrowserWindow({
-    width: place?.width ?? 1100,
-    height: place?.height ?? 760,
-    ...(place === null ? {} : { x: place.x, y: place.y }),
-    minWidth: 720,
-    minHeight: 480,
+  window = createPage('main', visible, place, place?.maximized === true);
+  for (const e of ['resize', 'move', 'maximize', 'unmaximize'] as const) {
+    window.on(e as 'resize', rememberBounds);
+  }
+}
+
+/** A window of the app with the page in it: the first one (`main`) or another window of the member. */
+function createPage(id: string, visible: boolean, bounds: Rect | null, maximized: boolean): BrowserWindow {
+  const win = new BrowserWindow({
+    width: bounds?.width ?? 1100,
+    height: bounds?.height ?? 760,
+    ...(bounds === null ? {} : { x: bounds.x, y: bounds.y }),
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
     show: false,
     title: 'Mercurius',
     icon,
@@ -953,38 +1115,58 @@ function createWindow(visible: boolean): void {
       spellcheck: true,
     },
   });
-  if (place?.maximized === true) {
-    window.maximize();
+  if (maximized) {
+    win.maximize();
   }
-  window.once('ready-to-show', () => {
+  const contents = win.webContents;
+  const key = contents.id;
+  const page: Page = { win, id, links: linksOf(contents), edit: new EditGate() };
+  pages.set(key, page);
+  win.once('ready-to-show', () => {
     if (visible) {
-      window?.show();
+      win.show();
     }
   });
-  for (const e of ['resize', 'move', 'maximize', 'unmaximize'] as const) {
-    window.on(e as 'resize', rememberBounds);
+  // the page keeps where its window stands (the screen and the shares of it), as the windows of the member
+  for (const e of ['moved', 'resized', 'maximize', 'unmaximize'] as const) {
+    win.on(e as 'moved', () => {
+      if (!contents.isDestroyed()) {
+        contents.send('window-moved');
+      }
+    });
   }
-  window.on('close', (event) => {
-    // closing leaves the app in the tray when the person chose so; the links keep the agent reaching them
-    if (!quitting && prefs.closeToTray && tray !== null) {
-      event.preventDefault();
-      window?.hide();
+  // closing a window closes the app: to the tray when the person chose so, else it quits; a window its page let go
+  // (its last tab left) just closes
+  win.on('close', (event) => {
+    if (quitting || letGo.has(win)) {
+      return;
+    }
+    event.preventDefault();
+    if (prefs.closeToTray && tray !== null) {
+      hideAll();
+    } else {
+      quitting = true;
+      app.quit();
     }
   });
-  window.on('closed', () => {
-    links.closeAll();
-    window = null;
+  win.on('closed', () => {
+    page.links.closeAll();
+    pages.delete(key);
+    if (win === window) {
+      window = null;
+    }
   });
   // a reload leaves the links of the old page behind: they go with it
-  window.webContents.on('did-start-loading', () => links.closeAll());
-  window.webContents.on('context-menu', (_e, params) => {
-    editGate.menu(params.x, params.y);
+  contents.on('did-start-loading', () => page.links.closeAll());
+  contents.on('context-menu', (_e, params) => {
+    page.edit.menu(params.x, params.y);
     const spelling = spellingOf(params);
     if (spelling !== null) {
-      window?.webContents.send('spelling', spelling);
+      contents.send('spelling', spelling);
     }
   });
-  void window.loadURL(pageUrl);
+  void win.loadURL(id === 'main' ? pageUrl : pageUrl + '?window=' + id);
+  return win;
 }
 
 // Text from the agent never becomes code or navigation: no new windows, no leaving the page, no permissions but the
@@ -997,7 +1179,7 @@ app.on('web-contents-created', (_e, contents) => {
     return { action: 'deny' };
   });
   contents.on('will-navigate', (event, url) => {
-    if (url !== pageUrl) {
+    if (url.split('?')[0] !== pageUrl) {
       event.preventDefault();
     }
   });
@@ -1031,10 +1213,10 @@ if (!app.requestSingleInstanceLock()) {
     //       still pressed the record button) and writing a text to the clipboard for its "copy" buttons; every other
     //       permission and every other page — no
     session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
-      callback(wc === window?.webContents && pageMay(permission, details, pageUrl));
+      callback(wc !== null && pages.has(wc.id) && pageMay(permission, details, pageUrl));
     });
     session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) =>
-      wc === window?.webContents && pageMay(permission, { requestingUrl: origin, ...details }, pageUrl));
+      wc !== null && pages.has(wc.id) && pageMay(permission, { requestingUrl: origin, ...details }, pageUrl));
     // spec: brief/client-app.md#фото-и-видео-с-камеры (main repository) — the camera, never the screen: a request to
     //       capture it is refused whatever the page asks
     session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => callback({}));

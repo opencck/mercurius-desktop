@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { bannerShown, dismissBanner } from './banner.js';
-import { computed, onMounted, onUnmounted, provide, ref, shallowRef } from 'vue';
+import { computed, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue';
 import UApp from '@nuxt/ui/components/App.vue';
 import UAlert from '@nuxt/ui/components/Alert.vue';
 import UButton from '@nuxt/ui/components/Button.vue';
@@ -9,7 +9,8 @@ import {
   AgentMenu, AppShell, CAPABILITIES, ChatScreen, ConsoleScreen, LinkConfirm, ManageScreen, NoticeBar, SignIn, t, useLinkConfirm, useSettings,
 } from '@opencck/mercurius-ui';
 import type { ShellMode } from '@opencck/mercurius-ui';
-import { clearDrafts, createImages, createSession, type OfflineStore, type Session } from '@opencck/mercurius-ui/app';
+import { clearDrafts, createAppWindow, createImages, createSession, type AppWindow, type OfflineStore, type Session } from '@opencck/mercurius-ui/app';
+import { desktopWindowHost } from './windows.js';
 import type { FileRef } from '@opencck/mercurius-ui/protocol';
 import { CARRIER_EDIT, type Capabilities } from '@opencck/mercurius-ui/carrier';
 import { LOCAL_DICTATION, type DictationModel } from '@opencck/mercurius-ui/app';
@@ -29,6 +30,9 @@ import { watchNotices } from './notices.js';
 // spec: brief/connections.md#клиент-для-рабочего-стола (main repository)
 const bridge = window.mercurius;
 const settings = useSettings();
+// spec: brief/client-app.md#окна-приложения (main repository) — this page is a window of the app
+const windowHost = desktopWindowHost(bridge, location.search);
+const win = shallowRef<AppWindow | null>(null);
 const capabilities = ref<Capabilities>(desktopCapabilities(null));
 provide(CAPABILITIES, capabilities);
 // spec: brief/client-app.md#вид-чат (main repository) — the menu of the right button asks the main process to copy, paste,
@@ -137,13 +141,24 @@ function connect(address: string): void {
     },
   });
   session.value = s;
+  win.value?.dispose();
+  win.value = createAppWindow({ session: s, host: windowHost, view: mode.value === 'console' ? 'console' : 'chat' });
   // the main process knows where the agent is: the address here is only what the shell shows
   s.start(address);
 }
 
+// a window other than the first opens in the view kept for it
+watch(() => win.value?.self.value.view, (view) => {
+  if (view !== undefined && win.value?.main === false && mode.value !== 'manage' && view !== mode.value) {
+    mode.value = view;
+  }
+});
+
 function end(why = ''): void {
   session.value?.stop();
   session.value = null;
+  win.value?.dispose();
+  win.value = null;
   images.clear();
   // drafts stay with the person who wrote them: the next one on this device does not read them
   clearDrafts();
@@ -208,9 +223,13 @@ async function forgetAgent(id: string): Promise<void> {
 
 function setMode(next: ShellMode): void {
   mode.value = next;
-  // the view of the chats chosen in the header is the one the device remembers; the management is not a view at start
+  // the view of the chats chosen in the header is the one the device remembers (the first window) or the window keeps;
+  // the management is not a view at start
   if (next !== 'manage') {
-    settings.set('view', next);
+    if (win.value === null || win.value.main) {
+      settings.set('view', next);
+    }
+    win.value?.update({ view: next });
   }
 }
 
@@ -307,9 +326,9 @@ onUnmounted(() => {
         @update:open="savedFile = null"
       />
       <template v-if="!waiting">
-        <ConsoleScreen v-if="mode === 'console'" :session="session" :images="images" :open-link="openLink" :download="download" />
-        <ManageScreen v-else-if="mode === 'manage'" :session="session" :open-link="openLink" />
-        <ChatScreen v-else :session="session" :images="images" :open-link="openLink" :download="download" :start="startChat" @started="startChat = null" />
+        <ConsoleScreen v-if="mode === 'console'" :session="session" :images="images" :open-link="openLink" :download="download" :win="win ?? undefined" />
+        <ManageScreen v-else-if="mode === 'manage'" :session="session" :open-link="openLink" v-bind="win === null ? {} : { placeStore: win.place }" />
+        <ChatScreen v-else :session="session" :images="images" :open-link="openLink" :download="download" :start="startChat" :win="win ?? undefined" @started="startChat = null" />
       </template>
     </AppShell>
   </UApp>

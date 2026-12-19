@@ -130,6 +130,18 @@ const bridge: Bridge = {
   offlineWrite: (key, value) => ipcRenderer.invoke('offline:write', String(key), value),
   offlineRemove: (key) => ipcRenderer.invoke('offline:remove', String(key)),
   offlineClear: () => ipcRenderer.invoke('offline:clear'),
+
+  windowOpen: (id, at, place) => ipcRenderer.invoke('windows:open', String(id), at === null ? null : { x: Number(at.x), y: Number(at.y) }, JSON.parse(JSON.stringify(place ?? null)) as unknown),
+  windowFocus: (id) => { ipcRenderer.send('windows:focus', String(id)); },
+  windowClose: () => { ipcRenderer.send('windows:close'); },
+  windowPointer: () => ipcRenderer.invoke('windows:pointer'),
+  windowPlace: () => ipcRenderer.invoke('windows:place'),
+  windowSetPlace: (place) => { ipcRenderer.send('windows:setPlace', JSON.parse(JSON.stringify(place ?? null)) as unknown); },
+  onWindowMoved: (fn) => {
+    const h = (): void => fn();
+    ipcRenderer.on('window-moved', h);
+    return () => { ipcRenderer.removeListener('window-moved', h); };
+  },
 };
 
 contextBridge.exposeInMainWorld('mercurius', bridge);
