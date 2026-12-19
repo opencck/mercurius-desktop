@@ -6,7 +6,7 @@ import UAlert from '@nuxt/ui/components/Alert.vue';
 import UButton from '@nuxt/ui/components/Button.vue';
 import USlideover from '@nuxt/ui/components/Slideover.vue';
 import {
-  AgentMenu, AppShell, CAPABILITIES, ChatScreen, ConsoleScreen, LinkConfirm, ManageScreen, SignIn, t, useLinkConfirm, useSettings,
+  AgentMenu, AppShell, CAPABILITIES, ChatScreen, ConsoleScreen, LinkConfirm, ManageScreen, NoticeBar, SignIn, t, useLinkConfirm, useSettings,
 } from '@opencck/mercurius-ui';
 import type { ShellMode } from '@opencck/mercurius-ui';
 import { clearDrafts, createImages, createSession, type OfflineStore, type Session } from '@opencck/mercurius-ui/app';
@@ -295,12 +295,13 @@ onUnmounted(() => {
           <MachinePanel :bridge="bridge" :session="session" />
         </template>
       </USlideover>
-      <UAlert v-if="machineBanner" color="success" variant="subtle" icon="i-lucide-monitor-smartphone" :description="t('machine.banner')" class="m-3 mb-0" close data-machine-banner @update:open="closeBanner" />
-      <UAlert v-if="!remembered" color="warning" variant="subtle" :description="t('notRemembered')" class="m-3" />
-      <UAlert v-if="waiting" color="warning" variant="subtle" :description="t('waiting')" class="m-3" />
-      <UAlert v-if="session.error.value !== ''" color="neutral" variant="subtle" :description="session.error.value" close class="m-3" @update:open="session.error.value = ''" />
+      <UAlert v-if="machineBanner" color="success" variant="subtle" icon="i-lucide-monitor-smartphone" :description="t('machine.banner')" class="mx-3 mt-3 w-auto" close data-machine-banner @update:open="closeBanner" />
+      <UAlert v-if="!remembered" color="warning" variant="subtle" :description="t('notRemembered')" class="mx-3 mt-3 w-auto" />
+      <UAlert v-if="waiting" color="warning" variant="subtle" :description="t('waiting')" class="mx-3 mt-3 w-auto" />
+      <!-- the error of the session: a strip with room on every side, a passing one closes by itself -->
+      <NoticeBar :text="session.error.value" :seconds="12" @close="session.error.value = ''" />
       <UAlert
-        v-if="savedFile !== null" color="success" variant="subtle" icon="i-lucide-file-check" class="m-3" close data-saved-file
+        v-if="savedFile !== null" color="success" variant="subtle" icon="i-lucide-file-check" class="mx-3 mt-3 w-auto" close data-saved-file
         :description="t('desktop.saved') + ' ' + savedFile.name"
         :actions="[{ label: t('desktop.showInFolder'), onClick: () => bridge.showSaved(savedFile!.id) }]"
         @update:open="savedFile = null"
