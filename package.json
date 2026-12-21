@@ -28,7 +28,7 @@
     "@iconify/utils": "3.1.8",
     "@iconify/vue": "5.0.6",
     "@nuxt/ui": "4.13.1",
-    "@opencck/mercurius-ui": "git+https://github.com/opencck/mercurius-ui.git#ed4e82237e6539c7470fb837d077db02b634d186",
+    "@opencck/mercurius-ui": "git+https://github.com/opencck/mercurius-ui.git#fec67c683af569a4ab668301dba5e026a6347153",
     "@types/node": "22.20.7",
     "@types/ws": "8.18.2",
     "@vitejs/plugin-vue": "6.1.1",
