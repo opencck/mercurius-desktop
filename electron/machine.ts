@@ -156,7 +156,7 @@ export class Machine {
   private audioActive = false;
   /** the live views now, by the number the client gave them */
   private views = new Map<number, { kind: 'screen' | 'sound'; viewer: string }>();
-  private device: { name: string; fingerprint: string } | null = null;
+  private device: MachineView['device'] = null;
   private journal: MachineEvent[] = [];
   private failures = 0;
   private cancelRestart: (() => void) | null = null;
@@ -362,7 +362,7 @@ export class Machine {
         void this.saveSettings().catch(() => undefined);
       }
     } else if (e.event === 'ready') {
-      this.device = { name: typeof f.name === 'string' ? f.name : '', fingerprint: typeof f.fingerprint === 'string' ? f.fingerprint : '' };
+      this.device = { id: Number(/^[a-z]?([1-9]\d{0,9})$/.exec(String(f.device))?.[1] ?? 0) || null, name: typeof f.name === 'string' ? f.name : '', fingerprint: typeof f.fingerprint === 'string' ? f.fingerprint : '' };
       this.state = f.status === 'pending' ? 'pending' : 'online';
     } else if (e.event === 'paused') {
       this.paused = f.paused === true;

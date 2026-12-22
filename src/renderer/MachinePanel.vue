@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import UBadge from '@nuxt/ui/components/Badge.vue';
 import UButton from '@nuxt/ui/components/Button.vue';
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue';
@@ -9,6 +9,7 @@ import USwitch from '@nuxt/ui/components/Switch.vue';
 import { t } from '@opencck/mercurius-ui';
 import type { Session } from '@opencck/mercurius-ui/app';
 import type { Bridge, MachineChange, MachineEvent, MachineView } from '../shared/bridge.js';
+import { takenFrom } from './unbound.js';
 
 // The access of the agent to this computer: connect it with one button (a code of the agent, then the dialog of the
 // main process), see whether the agent is here and what it did, pause it or switch it off, and choose what it may use.
@@ -52,8 +53,42 @@ async function change(c: MachineChange): Promise<void> {
   const next = await props.bridge.machineChange(c);
   if (next !== null) {
     view.value = next;
+    // a folder chosen anew for a project it was taken from: the person means it, the agent hears it too
+    if (c.op === 'projectFolder' && unbound.value[c.project] === true) {
+      await giveBack(c.project);
+    }
   }
 }
+
+// The agent may have been told, in its panel «Machines», that a project no longer gets the folder of this computer. The
+// setting here stays the person's own, so it says what the agent does with it.
+// spec: brief/connections.md#список-машин-и-отзыв (main repository)
+/** projects the folder was taken from: whether this member may give it back */
+const unbound = ref<Record<string, boolean>>({});
+const bound = computed(() => Object.keys(view.value?.policy.projects ?? {}));
+const online = computed(() => agent.value.connection === 'online' && agent.value.features.includes('machines'));
+let reads = 0;
+async function readUnbound(): Promise<void> {
+  const id = view.value?.device?.id ?? null;
+  const n = ++reads;
+  if (id === null || !online.value) {
+    return;
+  }
+  const out = await takenFrom(c => props.session.machines(c), id, bound.value);
+  if (n === reads) {
+    unbound.value = out;
+  }
+}
+async function giveBack(p: string): Promise<void> {
+  const id = view.value?.device?.id ?? null;
+  if (id !== null) {
+    const got = await props.session.machineAct('project:' + p, id, 'rebind');
+    error.value = 'error' in got ? got.error : '';
+    await readUnbound();
+  }
+}
+// read again when the folders, the link or the machines of one of these projects change
+watch(() => [online.value, view.value?.device?.id ?? 0, ...bound.value.map(p => `${p}:${String(agent.value.panels['machines:project:' + p] ?? 0)}`)].join('|'), () => void readUnbound(), { immediate: true });
 
 function toggleShell(shell: string, on: boolean): void {
   const now = view.value?.policy.shells ?? [];
@@ -119,8 +154,12 @@ onUnmounted(() => stops.forEach(s => s()));
         <h3 class="font-medium">{{ t('machine.projects') }}</h3>
         <div v-for="(path, id) in view.policy.projects" :key="id" class="flex items-center gap-2" data-machine-project>
           <span class="shrink-0">{{ nameOf(String(id)) }}</span>
-          <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ path }}</span>
-          <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-x" :aria-label="t('machine.unbind')" @click="change({ op: 'unbindProject', project: String(id) })" />
+          <span class="min-w-0 flex-1 truncate font-mono text-xs" :class="String(id) in unbound ? 'text-dimmed line-through' : ''" :title="path">{{ path }}</span>
+          <template v-if="String(id) in unbound">
+            <UBadge color="warning" variant="subtle" class="shrink-0" :title="t('machine.unboundAbout')" data-machine-unbound>{{ t('machine.unbound') }}</UBadge>
+            <UButton v-if="unbound[String(id)]" size="xs" color="neutral" variant="outline" data-machine-give-back @click="giveBack(String(id))">{{ t('machine.giveBack') }}</UButton>
+          </template>
+          <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-x" :title="t('machine.unbind')" :aria-label="t('machine.unbind')" @click="change({ op: 'unbindProject', project: String(id) })" />
         </div>
         <div class="flex items-center gap-2">
           <USelect v-model="project" :items="projects" :placeholder="t('machine.project')" class="min-w-0 flex-1" />

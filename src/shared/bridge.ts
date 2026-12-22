@@ -77,7 +77,8 @@ export type MachineView = {
   /** who sees the screen and who hears the sound live now */
   watching: { screen: string[]; sound: string[] };
   dir: string | null;
-  device: { name: string; fingerprint: string } | null;
+  /** `id` — the number the agent knows this computer by; null — it named none */
+  device: { id: number | null; name: string; fingerprint: string } | null;
   policy: MachinePolicy;
   journal: MachineEvent[];
 };

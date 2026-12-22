@@ -112,7 +112,7 @@ describe('the built-in machine client', () => {
     x.children[0]!.say({ event: 'exec', phase: 'start', shell: 'cmd', command: 'dir' });
     await until(() => x.m.view().journal.length === 2);
     const v = x.m.view();
-    expect([v.state, v.enabled, v.device?.name]).toEqual(['online', true, 'PC']);
+    expect([v.state, v.enabled, v.device?.name, v.device?.id]).toEqual(['online', true, 'PC', 1]);
     expect(v.journal.map(e => e.event)).toEqual(['ready', 'exec']);
     expect(JSON.parse(await readFile(join(x.home, 'desktop.json'), 'utf8'))).toMatchObject({ enabled: true });
   });
