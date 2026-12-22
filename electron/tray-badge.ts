@@ -1,0 +1,35 @@
+// The mark on the icon of the tray while the screen or the sound of this computer goes out: a round dot in the corner,
+// its colour says what — the strip over the screen hides by itself, the dot stays until it is over.
+// spec: brief/connections.md#живой-экран-и-звук (main repository)
+
+export type Going = 'screen' | 'sound' | 'both' | null;
+
+/** red, green, blue of the dot */
+export const COLOURS: Record<NonNullable<Going>, [number, number, number]> = {
+  screen: [59, 130, 246],
+  sound: [245, 158, 11],
+  both: [239, 68, 68],
+};
+
+export const goingOf = (screen: boolean, sound: boolean): Going => (screen && sound ? 'both' : screen ? 'screen' : sound ? 'sound' : null);
+
+/** Draws the dot into a bitmap (BGRA, premultiplied) of an icon, in its lower right corner, with a clear rim. */
+export function withDot(bitmap: Uint8Array, width: number, height: number, going: NonNullable<Going>): Uint8Array {
+  const out = Uint8Array.from(bitmap);
+  const [r, g, b] = COLOURS[going];
+  const radius = Math.max(3, Math.round(Math.min(width, height) * 0.27));
+  const cx = width - radius - 0.5;
+  const cy = height - radius - 0.5;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const away = Math.hypot(x - cx, y - cy);
+      const at = (y * width + x) * 4;
+      if (away <= radius) {
+        out.set([b, g, r, 255], at);
+      } else if (away <= radius + 1.2) {
+        out.set([0, 0, 0, 0], at);
+      }
+    }
+  }
+  return out;
+}

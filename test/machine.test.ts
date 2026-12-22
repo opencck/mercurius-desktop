@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { changed, eventOf, Machine, policyFile, policyOf, widens, type Spawner } from '../electron/machine.js';
+import { changed, eventOf, Machine, policyFile, policyOf, widens, type Spawner, type StripNotice } from '../electron/machine.js';
+import { COLOURS, goingOf, withDot } from '../electron/tray-badge.js';
 import type { MachineView } from '../src/shared/bridge.js';
 
 const empty = policyOf({});
@@ -36,7 +37,7 @@ describe('the policy of the built-in machine client', () => {
   });
 
   it('turns the asks of the window into exact changes', () => {
-    const now = { policy: empty, screen: false, audio: false, skills: true, mcp: true, dir: null };
+    const now = { policy: empty, screen: false, audio: false, skills: true, mcp: true, dir: null, watch: true, listen: true, system: true };
     expect(changed(now, { op: 'addFolder' }, 'C:/work')?.policy.files).toEqual(['C:/work']);
     expect(changed(now, { op: 'audio', on: true }, null)).toMatchObject({ audio: true, what: 'microphone: on' });
     expect(changed(now, { op: 'skills', on: false }, null)).toMatchObject({ skills: false, what: 'skills of the folders: off' });
@@ -82,6 +83,7 @@ describe('the built-in machine client', () => {
     const envs: Record<string, string>[] = [];
     const views: MachineView[] = [];
     const timers: (() => void)[] = [];
+    const strips: StripNotice[] = [];
     const spawner: Spawner = (_file, args, env) => {
       runs.push(args);
       envs.push(env);
@@ -89,9 +91,9 @@ describe('the built-in machine client', () => {
       children.push(c);
       return c.child as never;
     };
-    const m = new Machine({ binary: 'connect', home, defaultDir: 'C:/Users/me', spawn: spawner, changed: v => views.push(v), later: (_ms, fn) => { timers.push(fn); return () => undefined; } });
+    const m = new Machine({ binary: 'connect', home, defaultDir: 'C:/Users/me', spawn: spawner, changed: v => views.push(v), strip: n => strips.push(n), liveIsNew: () => undefined, later: (_ms, fn) => { timers.push(fn); return () => undefined; } });
     await m.load();
-    return { m, home, children, runs, envs, views, timers };
+    return { m, home, children, runs, envs, views, timers, strips };
   }
   /** waits until the events written to the fake child were read */
   const until = async (ok: () => boolean) => {
@@ -104,7 +106,7 @@ describe('the built-in machine client', () => {
     const x = await machine();
     await x.m.join('https://a.example', 'SHA256:' + 'a'.repeat(64), 'c0de');
     // the code goes in the environment: the command line of a process is readable by other users
-    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'join', '--dir', 'C:/Users/me', '--screen', '--audio', '--yes', '--server', 'https://a.example', '--server-key', 'SHA256:' + 'a'.repeat(64)]);
+    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'join', '--dir', 'C:/Users/me', '--screen', '--audio', '--watch', '--listen', '--audio-system', '--yes', '--server', 'https://a.example', '--server-key', 'SHA256:' + 'a'.repeat(64)]);
     expect(x.envs[0]).toEqual({ MERCURIUS_CONNECT_CODE: 'c0de' });
     x.children[0]!.say({ event: 'ready', device: 'm1', name: 'PC', status: 'active', fingerprint: 'SHA256:b' });
     x.children[0]!.say({ event: 'exec', phase: 'start', shell: 'cmd', command: 'dir' });
@@ -119,7 +121,7 @@ describe('the built-in machine client', () => {
     const x = await machine();
     await writeFile(join(x.home, 'device.key'), 'key');
     await x.m.setEnabled(true);
-    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio']);
+    expect(x.runs[0]).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio', '--watch', '--listen', '--audio-system']);
     x.children[0]!.child.emit('exit', 1);
     expect(x.m.view().state).toBe('offline');
     x.timers.shift()!();
@@ -148,16 +150,16 @@ describe('the built-in machine client', () => {
     expect(x.children[0]!.written).toEqual(['reload']);
     await x.m.apply({ ...empty, files: ['C:/work'] }, false, null, false);
     expect(x.children[0]!.written).toContain('quit');
-    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me']);
+    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--watch', '--listen', '--audio-system']);
     await x.m.apply({ ...empty, files: ['C:/work'] }, true, null, true);
-    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio']);
+    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio', '--watch', '--listen', '--audio-system']);
     expect(x.m.view().audio).toBe(true);
     // the skills are a flag of the client too: turned off, the client starts again without them
     await x.m.apply({ ...empty, files: ['C:/work'] }, true, null, true, false);
-    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio', '--no-skills']);
+    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio', '--watch', '--listen', '--audio-system', '--no-skills']);
     expect(x.m.view().skills).toBe(false);
     await x.m.apply({ ...empty, files: ['C:/work'] }, true, null, true, true, false);
-    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio', '--no-mcp']);
+    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio', '--watch', '--listen', '--audio-system', '--no-mcp']);
   });
 
   // decision of the owner of the project: a new computer shares the screen and the microphone unless the person
@@ -167,7 +169,7 @@ describe('the built-in machine client', () => {
     expect(fresh.m.view()).toMatchObject({ screen: true, audio: true, skills: true, mcp: true });
     const before = await mkdtemp(join(tmpdir(), 'mercurius-connect-'));
     await writeFile(join(before, 'desktop.json'), JSON.stringify({ enabled: false, screen: false, dir: null }));
-    const kept = new Machine({ binary: 'connect', home: before, defaultDir: 'C:/Users/me', spawn: () => { throw new Error('no start'); }, changed: () => undefined, later: () => () => undefined });
+    const kept = new Machine({ binary: 'connect', home: before, defaultDir: 'C:/Users/me', spawn: () => { throw new Error('no start'); }, changed: () => undefined, strip: () => undefined, liveIsNew: () => undefined, later: () => () => undefined });
     await kept.load();
     expect(kept.view()).toMatchObject({ screen: false, audio: true });
   });
@@ -201,5 +203,56 @@ describe('the built-in machine client', () => {
     await until(() => !x.m.view().audioActive);
     x.m.audioOff();
     expect(x.children[0]!.written).toContain('audio-off');
+  });
+
+  // spec: brief/connections.md#живой-экран-и-звук (main repository) — the strip tells a start and an end, the view tells
+  // who watches until it is over
+  it('tells who sees the screen and hears the sound live', async () => {
+    const x = await machine();
+    await writeFile(join(x.home, 'device.key'), 'key');
+    await x.m.setEnabled(true);
+    const say = x.children[0]!.say;
+    say({ event: 'watch', phase: 'start', id: 1, kind: 'screen', source: '2', viewer: 'Vera' });
+    say({ event: 'watch', phase: 'start', id: 2, kind: 'audio', source: 'both', viewer: 'Vera' });
+    await until(() => x.m.view().watching.sound.length === 1);
+    expect(x.m.view().watching).toEqual({ screen: ['Vera'], sound: ['Vera'] });
+    say({ event: 'watch', phase: 'end', id: 1, kind: 'screen', source: '2', viewer: 'Vera' });
+    say({ event: 'screen', phase: 'start', action: 'shot' });
+    say({ event: 'screen', phase: 'act', action: 'click' });
+    await until(() => x.m.view().journal.length === 5);
+    expect(x.strips).toEqual([
+      { by: 'person', name: 'Vera', screen: true, sound: false },
+      { by: 'person', name: 'Vera', screen: true, sound: true },
+      { by: 'person', name: 'Vera', screen: false, sound: true },
+      { by: 'agent', screen: true, sound: false },
+    ]);
+    await x.m.watchOff();
+    expect(x.children[0]!.written).toContain('watch-off');
+    expect(x.m.view()).toMatchObject({ watch: false, listen: false, system: false });
+    say({ event: 'watch', phase: 'off' });
+    await until(() => x.m.view().watching.sound.length === 0);
+    expect(x.m.view().watching.sound).toEqual([]);
+  });
+
+  it('tells a computer joined before that people may look at it live now, once', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'mercurius-connect-'));
+    await writeFile(join(home, 'device.key'), 'key');
+    await writeFile(join(home, 'desktop.json'), JSON.stringify({ enabled: true, screen: true }));
+    let told = 0;
+    const start = async () => {
+      const m = new Machine({ binary: 'connect', home, defaultDir: 'C:/Users/me', spawn: () => { throw new Error('no start'); }, changed: () => undefined, strip: () => undefined, liveIsNew: () => { told += 1; }, later: () => () => undefined });
+      await m.load();
+    };
+    await start();
+    await start();
+    expect(told).toBe(1);
+  });
+
+  it('puts a dot of its colour in the corner of the tray icon', () => {
+    const plain = new Uint8Array(16 * 16 * 4).fill(9);
+    const got = withDot(plain, 16, 16, 'both');
+    expect([...got.slice((12 * 16 + 12) * 4, (12 * 16 + 12) * 4 + 4)]).toEqual([COLOURS.both[2], COLOURS.both[1], COLOURS.both[0], 255]);
+    expect([...got.slice(0, 4)]).toEqual([9, 9, 9, 9]);
+    expect([goingOf(true, true), goingOf(true, false), goingOf(false, true), goingOf(false, false)]).toEqual(['both', 'screen', 'sound', null]);
   });
 });

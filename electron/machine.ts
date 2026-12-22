@@ -23,13 +23,20 @@ const SCREEN_QUIET = 10000;
 
 export type Spawner = (file: string, args: string[], env: Record<string, string>) => ChildProcessWithoutNullStreams;
 
+/** What people the agent allows may see and hear of this computer live, apart from the agent itself. */
+export type Live = { watch: boolean; listen: boolean; system: boolean };
+/** What the strip over the screen tells: it hides by itself a few seconds later. */
+export type StripNotice = { by: 'agent'; screen: boolean; sound: boolean } | { by: 'person'; name: string; screen: boolean; sound: boolean };
+
 /** What the main process keeps of the machine besides the policy (the folder of the client has the key). */
-export type MachineSettings = { enabled: boolean; screen: boolean; audio: boolean; skills: boolean; mcp: boolean; dir: string | null };
+export type MachineSettings = { enabled: boolean; screen: boolean; audio: boolean; skills: boolean; mcp: boolean; dir: string | null } & Live;
 // spec: brief/connections.md#экран-и-ввод (main repository) — the screen and the microphone are shared by default
 //       (decision of the owner of the project); the dialog of joining names both, and the person switches them off
 // spec: brief/skills-mcp.md#согласие-и-проверка (main repository) — the skills of the folders too: the switch is the
 //       consent, on unless the person turns it off
-export const DEFAULT_MACHINE: MachineSettings = { enabled: false, screen: true, audio: true, skills: true, mcp: true, dir: null };
+// spec: brief/connections.md#живой-экран-и-звук (main repository) — the live screen and sound for people are switches of
+//       their own, on by default as well
+export const DEFAULT_MACHINE: MachineSettings = { enabled: false, screen: true, audio: true, skills: true, mcp: true, dir: null, watch: true, listen: true, system: true };
 
 const SHELLS = ['bash', 'cmd', 'powershell'] as const;
 const PROJECT = /^[0-9]{1,18}$/;
@@ -71,8 +78,10 @@ export function policyFile(p: MachinePolicy): string {
   return JSON.stringify(out, null, 2);
 }
 
+const OPEN: Live = { watch: true, listen: true, system: true };
+
 /** Whether the change gives the agent more than before: then the person confirms it in a dialog first. */
-export function widens(before: MachinePolicy, after: MachinePolicy, screenBefore: boolean, screenAfter: boolean, audioBefore = false, audioAfter = false, skillsBefore = true, skillsAfter = true, mcpBefore = true, mcpAfter = true): boolean {
+export function widens(before: MachinePolicy, after: MachinePolicy, screenBefore: boolean, screenAfter: boolean, audioBefore = false, audioAfter = false, skillsBefore = true, skillsAfter = true, mcpBefore = true, mcpAfter = true, liveBefore: Live = OPEN, liveAfter: Live = OPEN): boolean {
   const added = (a: string[], b: string[]): boolean => b.some(x => !a.includes(x));
   // an empty list of shells or folders means "all" to the client: becoming empty widens
   const emptied = (a: string[], b: string[]): boolean => a.length > 0 && b.length === 0;
@@ -86,7 +95,8 @@ export function widens(before: MachinePolicy, after: MachinePolicy, screenBefore
     || (!audioBefore && audioAfter)
     || (!skillsBefore && skillsAfter)
     // spec: brief/skills-mcp.md#согласие-и-что-видит-сервер (main repository) — the MCP entries run programs here
-    || (!mcpBefore && mcpAfter);
+    || (!mcpBefore && mcpAfter)
+    || (!liveBefore.watch && liveAfter.watch) || (!liveBefore.listen && liveAfter.listen) || (!liveBefore.system && liveAfter.system);
 }
 
 /** One event line of the client; null — not an event of its form. */
@@ -126,6 +136,10 @@ export interface MachineHost {
   spawn: Spawner;
   /** the state changed: the window and the tray follow */
   changed(view: MachineView): void;
+  /** something of this computer starts going out, or a person stopped looking (nothing is on) */
+  strip(notice: StripNotice): void;
+  /** the live screen and sound came with an update of the app: the person of a joined computer hears of them once */
+  liveIsNew(): void;
   later(ms: number, fn: () => void): () => void;
 }
 
@@ -140,6 +154,8 @@ export class Machine {
   /** the last action on the screen: only its quiet while takes the strip away */
   private screenTurn = 0;
   private audioActive = false;
+  /** the live views now, by the number the client gave them */
+  private views = new Map<number, { kind: 'screen' | 'sound'; viewer: string }>();
   private device: { name: string; fingerprint: string } | null = null;
   private journal: MachineEvent[] = [];
   private failures = 0;
@@ -173,7 +189,14 @@ export class Machine {
         skills: typeof v.skills === 'boolean' ? v.skills : DEFAULT_MACHINE.skills,
         mcp: typeof v.mcp === 'boolean' ? v.mcp : DEFAULT_MACHINE.mcp,
         dir: typeof v.dir === 'string' && v.dir.length <= 1024 ? v.dir : null,
+        watch: typeof v.watch === 'boolean' ? v.watch : DEFAULT_MACHINE.watch,
+        listen: typeof v.listen === 'boolean' ? v.listen : DEFAULT_MACHINE.listen,
+        system: typeof v.system === 'boolean' ? v.system : DEFAULT_MACHINE.system,
       };
+      if (typeof v.watch !== 'boolean' && this.joined()) {
+        await this.saveSettings().catch(() => undefined);
+        this.host.liveIsNew();
+      }
     } catch {
       this.settings = { ...DEFAULT_MACHINE };
     }
@@ -197,11 +220,22 @@ export class Machine {
       audioActive: this.audioActive,
       skills: this.settings.skills,
       mcp: this.settings.mcp,
+      ...this.live(),
+      watching: { screen: this.viewers('screen'), sound: this.viewers('sound') },
       dir: this.settings.dir ?? this.host.defaultDir,
       device: this.device,
       policy: this.policy,
       journal: this.journal.slice(-100),
     };
+  }
+
+  /** What people may see and hear live here. */
+  live(): Live {
+    return { watch: this.settings.watch, listen: this.settings.listen, system: this.settings.system };
+  }
+
+  private viewers(kind: 'screen' | 'sound'): string[] {
+    return [...new Set([...this.views.values()].filter(v => v.kind === kind).map(v => v.viewer))];
   }
 
   private emit(): void {
@@ -231,6 +265,9 @@ export class Machine {
       '--dir', this.settings.dir ?? this.host.defaultDir,
       ...(this.settings.screen ? ['--screen'] : []),
       ...(this.settings.audio ? ['--audio'] : []),
+      ...(this.settings.watch ? ['--watch'] : []),
+      ...(this.settings.listen ? ['--listen'] : []),
+      ...(this.settings.system ? ['--audio-system'] : []),
       ...(this.settings.skills ? [] : ['--no-skills']),
       ...(this.settings.mcp ? [] : ['--no-mcp']),
       ...extra,
@@ -274,6 +311,7 @@ export class Machine {
       this.child = null;
       this.screenActive = false;
       this.audioActive = false;
+      this.views.clear();
       this.paused = false;
       if (this.ended || this.state === 'refused') {
         this.state = this.state === 'refused' ? 'refused' : 'off';
@@ -329,7 +367,11 @@ export class Machine {
     } else if (e.event === 'paused') {
       this.paused = f.paused === true;
     } else if (e.event === 'screen') {
+      const was = this.screenActive;
       this.screenActive = f.phase !== 'stop';
+      if (this.screenActive && !was) {
+        this.host.strip({ by: 'agent', screen: true, sound: false });
+      }
       const turn = ++this.screenTurn;
       if (this.screenActive) {
         this.host.later(SCREEN_QUIET, () => {
@@ -341,11 +383,37 @@ export class Machine {
       }
     } else if (e.event === 'audio') {
       this.audioActive = f.phase === 'start';
+      if (this.audioActive) {
+        this.host.strip({ by: 'agent', screen: false, sound: true });
+      }
+    } else if (e.event === 'watch') {
+      this.takeView(f);
     }
     this.emit();
   }
 
-  private write(command: 'quit' | 'pause' | 'resume' | 'reload' | 'screen-off' | 'audio-off'): void {
+  /** A live view began or ended: who it is, and what they see and hear now. */
+  private takeView(f: MachineEvent['fields']): void {
+    if (f.phase === 'off') {
+      this.views.clear();
+      return;
+    }
+    if (typeof f.id !== 'number') {
+      return;
+    }
+    const known = this.views.get(f.id);
+    if (f.phase === 'end') {
+      this.views.delete(f.id);
+    } else if (f.phase === 'start' && known === undefined) {
+      this.views.set(f.id, { kind: f.kind === 'audio' ? 'sound' : 'screen', viewer: typeof f.viewer === 'string' ? f.viewer.slice(0, 64) : '?' });
+    } else {
+      return;
+    }
+    const name = known?.viewer ?? this.views.get(f.id)?.viewer ?? '?';
+    this.host.strip({ by: 'person', name, screen: this.viewers('screen').includes(name), sound: this.viewers('sound').includes(name) });
+  }
+
+  private write(command: 'quit' | 'pause' | 'resume' | 'reload' | 'screen-off' | 'audio-off' | 'watch-off'): void {
     this.child?.stdin.write(command + '\n');
   }
 
@@ -387,6 +455,14 @@ export class Machine {
 
   audioOff(): void {
     this.write('audio-off');
+  }
+
+  /** Ends every live view and shows nothing more until the person turns the switches on again. */
+  async watchOff(): Promise<void> {
+    this.write('watch-off');
+    this.settings = { ...this.settings, watch: false, listen: false, system: false };
+    this.emit();
+    await this.saveSettings();
   }
 
   /** Stops the child: softly (quit), then by force; `keepEnabled` — it starts again at the next start of the app. */
@@ -453,10 +529,11 @@ export class Machine {
    * `reload` for the policy, a restart for the screen, the microphone and the folder of work (they are flags of the
    * client).
    */
-  async apply(policy: MachinePolicy, screen: boolean, dir: string | null, audio = this.settings.audio, skills = this.settings.skills, mcp = this.settings.mcp): Promise<void> {
-    const restart = screen !== this.settings.screen || audio !== this.settings.audio || skills !== this.settings.skills || mcp !== this.settings.mcp || dir !== this.settings.dir;
+  async apply(policy: MachinePolicy, screen: boolean, dir: string | null, audio = this.settings.audio, skills = this.settings.skills, mcp = this.settings.mcp, live: Live = this.live()): Promise<void> {
+    const restart = screen !== this.settings.screen || audio !== this.settings.audio || skills !== this.settings.skills || mcp !== this.settings.mcp || dir !== this.settings.dir
+      || live.watch !== this.settings.watch || live.listen !== this.settings.listen || live.system !== this.settings.system;
     this.policy = policy;
-    this.settings = { ...this.settings, screen, audio, skills, mcp, dir };
+    this.settings = { ...this.settings, screen, audio, skills, mcp, dir, watch: live.watch, listen: live.listen, system: live.system };
     await this.onDisk(async () => {
       await mkdir(this.host.home, { recursive: true, mode: 0o700 });
       await writeFile(this.policyPath() + '.tmp', policyFile(policy), { mode: 0o600 });
@@ -475,7 +552,7 @@ export class Machine {
   }
 }
 
-export type Access = { policy: MachinePolicy; screen: boolean; audio: boolean; skills: boolean; mcp: boolean; dir: string | null };
+export type Access = { policy: MachinePolicy; screen: boolean; audio: boolean; skills: boolean; mcp: boolean; dir: string | null } & Live;
 
 /**
  * The access after a change the person asked for; `folder` — the folder chosen in the dialog (for the changes that
@@ -507,6 +584,12 @@ export function changed(now: Access, change: MachineChange, folder: string | nul
       return { ...now, skills: change.on, what: `skills of the folders: ${change.on ? 'on' : 'off'}` };
     case 'mcp':
       return { ...now, mcp: change.on, what: `MCP of the folders: ${change.on ? 'on' : 'off'}` };
+    case 'watch':
+      return { ...now, watch: change.on, what: `screen live for people: ${change.on ? 'on' : 'off'}` };
+    case 'listen':
+      return { ...now, listen: change.on, what: `microphone live for people: ${change.on ? 'on' : 'off'}` };
+    case 'system':
+      return { ...now, system: change.on, what: `sound of the system live for people: ${change.on ? 'on' : 'off'}` };
     case 'workDir':
       return folder === null ? null : { ...now, dir: folder, what: `folder of work: ${folder}` };
     case 'projectFolder':

@@ -70,6 +70,12 @@ export type MachineView = {
   skills: boolean;
   /** the agent may run the MCP entries of .mcp.json of the working folder and of the folders of projects */
   mcp: boolean;
+  /** people the agent allows may see the screen, hear the microphone and hear what this computer plays live */
+  watch: boolean;
+  listen: boolean;
+  system: boolean;
+  /** who sees the screen and who hears the sound live now */
+  watching: { screen: string[]; sound: string[] };
   dir: string | null;
   device: { name: string; fingerprint: string } | null;
   policy: MachinePolicy;
@@ -86,6 +92,7 @@ export type MachineChange =
   | { op: 'audio'; on: boolean }
   | { op: 'skills'; on: boolean }
   | { op: 'mcp'; on: boolean }
+  | { op: 'watch' | 'listen' | 'system'; on: boolean }
   | { op: 'workDir' }
   | { op: 'projectFolder'; project: string; name: string }
   | { op: 'unbindProject'; project: string };

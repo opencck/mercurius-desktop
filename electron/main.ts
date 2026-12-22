@@ -24,7 +24,8 @@ import type { Cipher } from './keystore.js';
 import { LinkHub } from './links.js';
 import { loginFetch } from './login.js';
 import { OfflineFiles } from './offline-store.js';
-import { changed, Machine, widens } from './machine.js';
+import { changed, Machine, widens, type StripNotice } from './machine.js';
+import { goingOf, withDot, type Going } from './tray-badge.js';
 import { LocalDictation } from './dictation.js';
 import updater from 'electron-updater';
 import { EVERY, latest, macDownload, newer, sameRelease, updateWay, type Release, type UpdateWay } from './update.js';
@@ -141,32 +142,46 @@ const machine = new Machine({
   spawn: (file, args, env) => spawn(file, args, { stdio: 'pipe', windowsHide: true, env: { ...process.env, ...env } }),
   changed: (view) => {
     send('machine', view);
-    showOverlay(view.screenActive, view.audioActive);
     updateTray();
   },
+  strip: notice => showOverlay(stripText(notice)),
+  liveIsNew: () => tellLiveIsNew(),
   later: (ms, fn) => {
     const t = setTimeout(fn, ms);
     return () => clearTimeout(t);
   },
 });
 
-/**
- * A strip over the screen while the agent uses the mouse and keyboard or records the microphone: the person always
- * sees it (from «что не сделано» of machines). It takes no clicks; stopping is in the window and the tray.
- */
-let overlayText = '';
-function showOverlay(screenOn: boolean, audioOn = false): void {
-  const text = !screenOn && !audioOn ? ''
-    : app.getLocale().startsWith('ru')
-      ? (screenOn ? 'Агент Mercurius управляет экраном' : 'Агент Mercurius записывает микрофон')
-      : (screenOn ? 'The Mercurius agent is using the screen' : 'The Mercurius agent is recording the microphone');
-  if (text !== overlayText) {
-    overlay?.close();
-    overlay = null;
-    overlayText = text;
+/** the strip hides by itself after this; the dot on the icon of the tray stays while something goes out */
+const STRIP_FOR = 5000;
+
+/** What the strip says of a start (or of the end of a view of a person). */
+function stripText(n: StripNotice): string {
+  const r = ru();
+  if (n.by === 'agent') {
+    return n.screen ? (r ? 'Агент Mercurius работает с экраном' : 'The Mercurius agent is using the screen')
+      : (r ? 'Агент Mercurius записывает микрофон' : 'The Mercurius agent is recording the microphone');
   }
-  if (text === '' || overlay !== null) {
-    return;
+  const what = n.screen && n.sound ? (r ? 'смотрит экран и слушает звук' : 'sees the screen and hears the sound')
+    : n.screen ? (r ? 'смотрит экран' : 'sees the screen')
+      : n.sound ? (r ? 'слушает звук' : 'hears the sound')
+        : (r ? 'больше не смотрит' : 'no longer watches');
+  return `${n.name}: ${what}`;
+}
+
+/**
+ * A strip over the screen when the agent or a person starts to see the screen or hear the sound: it comes for a few
+ * seconds and goes by itself (decision of the owner of the agent). It takes no clicks; stopping is in the window and
+ * the tray.
+ *
+ * spec: brief/connections.md#живой-экран-и-звук (main repository)
+ */
+let overlayTimer: ReturnType<typeof setTimeout> | null = null;
+function showOverlay(text: string): void {
+  overlay?.close();
+  overlay = null;
+  if (overlayTimer !== null) {
+    clearTimeout(overlayTimer);
   }
   const area = screen.getPrimaryDisplay().workArea;
   overlay = new BrowserWindow({
@@ -177,12 +192,35 @@ function showOverlay(screenOn: boolean, audioOn = false): void {
   overlay.setIgnoreMouseEvents(true);
   overlay.setAlwaysOnTop(true, 'screen-saver');
   void overlay.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
-    `<body style="margin:0;font:600 14px system-ui;color:#fff;background:#c2410c;border-radius:8px;display:flex;align-items:center;justify-content:center;height:36px">● ${text}</body>`,
+    `<body style="margin:0;font:600 14px system-ui;color:#fff;background:#c2410c;border-radius:8px;display:flex;align-items:center;justify-content:center;height:36px;white-space:nowrap;overflow:hidden">● ${escaped(text)}</body>`,
   ));
-  overlay.once('ready-to-show', () => overlay?.showInactive());
-  overlay.on('closed', () => {
-    overlay = null;
+  const strip = overlay;
+  strip.once('ready-to-show', () => strip.showInactive());
+  strip.on('closed', () => {
+    if (overlay === strip) {
+      overlay = null;
+    }
   });
+  overlayTimer = setTimeout(() => {
+    overlayTimer = null;
+    strip.close();
+  }, STRIP_FOR);
+}
+
+/** The name of a person comes from the server: text, never markup. */
+const escaped = (s: string): string => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+/** An update brought the live screen and sound to a computer already joined: the person hears it once. */
+function tellLiveIsNew(): void {
+  if (Notification.isSupported()) {
+    const n = new Notification({
+      title: 'Mercurius',
+      body: ru() ? 'Теперь экран и звук этого компьютера можно смотреть и слушать вживую — тем, кому разрешает агент. Выключить: «Этот компьютер».'
+        : 'The screen and the sound of this computer can now be seen and heard live by people the agent allows. Turn it off in «This computer».',
+    });
+    n.on('click', bringBack);
+    n.show();
+  }
 }
 
 const ru = (): boolean => app.getLocale().startsWith('ru');
@@ -581,6 +619,7 @@ handle('machine:join', async (server: unknown, serverKey: unknown, code: unknown
     `microphone: ${machine.audioOn() ? 'on' : 'off'}`,
     `${ru() ? 'скиллы папок (.mercurius/skills)' : 'skills of the folders (.mercurius/skills)'}: ${machine.skillsOn() ? 'on' : 'off'}`,
     `${ru() ? 'MCP папок (.mcp.json — запуск программ)' : 'MCP of the folders (.mcp.json — programs run)'}: ${machine.mcpOn() ? 'on' : 'off'}`,
+    `${ru() ? 'людям вживую — экран, микрофон, звук системы' : 'live for people — screen, microphone, sound of the system'}: ${[machine.live().watch, machine.live().listen, machine.live().system].map(on => (on ? 'on' : 'off')).join(', ')}`,
   ].join('\n');
   const ok = await confirm(
     ru() ? 'Дать агенту доступ к этому компьютеру?' : 'Give the agent access to this computer?',
@@ -628,7 +667,7 @@ handle('machine:change', async (raw: unknown): Promise<MachineView | null> => {
   if (picks && folder === null) {
     return null;
   }
-  const now = { policy: machine.currentPolicy(), screen: machine.screenOn(), audio: machine.audioOn(), skills: machine.skillsOn(), mcp: machine.mcpOn(), dir: machine.view().dir };
+  const now = { policy: machine.currentPolicy(), screen: machine.screenOn(), audio: machine.audioOn(), skills: machine.skillsOn(), mcp: machine.mcpOn(), dir: machine.view().dir, ...machine.live() };
   let next;
   try {
     next = changed(now, change, folder);
@@ -638,11 +677,11 @@ handle('machine:change', async (raw: unknown): Promise<MachineView | null> => {
   if (next === null) {
     return null;
   }
-  const more = widens(now.policy, next.policy, now.screen, next.screen, now.audio, next.audio, now.skills, next.skills, now.mcp, next.mcp) || next.dir !== now.dir;
+  const more = widens(now.policy, next.policy, now.screen, next.screen, now.audio, next.audio, now.skills, next.skills, now.mcp, next.mcp, now, next) || next.dir !== now.dir;
   if (more && !(await confirm(ru() ? 'Расширить доступ агента к этому компьютеру?' : 'Give the agent more access to this computer?', next.what))) {
     return null;
   }
-  await machine.apply(next.policy, next.screen, next.dir, next.audio, next.skills, next.mcp);
+  await machine.apply(next.policy, next.screen, next.dir, next.audio, next.skills, next.mcp, { watch: next.watch, listen: next.listen, system: next.system });
   return machine.view();
 }, null);
 
@@ -1046,7 +1085,41 @@ function updateTray(): void {
   ];
   tray.setContextMenu(Menu.buildFromTemplate(items));
   const v = machine.view();
+  const people = [...new Set([...v.watching.screen, ...v.watching.sound])];
+  const going = goingOf(v.screenActive || v.watching.screen.length > 0, v.audioActive || v.watching.sound.length > 0);
+  if (going !== trayGoing) {
+    trayGoing = going;
+    tray.setImage(trayImage(going));
+  }
+  if (people.length > 0) {
+    tray.setToolTip('Mercurius — ' + watchLine(v).slice(0, 100));
+    return;
+  }
   tray.setToolTip(v.enabled && v.state === 'online' && !v.paused ? (ru() ? 'Mercurius — агент подключён к этому компьютеру' : 'Mercurius — the agent is connected to this computer') : 'Mercurius');
+}
+
+let trayGoing: Going = null;
+
+/** The icon of the tray, with the dot of what goes out. */
+function trayImage(going: Going): Electron.NativeImage {
+  const image = nativeImage.createFromPath(icon);
+  const size = process.platform === 'darwin' ? 18 : 16;
+  if (going === null) {
+    return image.resize({ width: size });
+  }
+  // twice the size: the edge of the dot stays round on a dense screen
+  const big = image.resize({ width: size * 2, height: size * 2 });
+  const { width, height } = big.getSize();
+  return nativeImage.createFromBitmap(Buffer.from(withDot(big.toBitmap(), width, height, going)), { width, height, scaleFactor: 2 });
+}
+
+/** Who sees the screen and hears the sound of this computer now, in one line. */
+function watchLine(v: MachineView): string {
+  const r = ru();
+  return [
+    v.watching.screen.length > 0 ? (r ? 'экран смотрит: ' : 'sees the screen: ') + v.watching.screen.join(', ') : '',
+    v.watching.sound.length > 0 ? (r ? 'звук слушает: ' : 'hears the sound: ') + v.watching.sound.join(', ') : '',
+  ].filter(s => s !== '').join('; ');
 }
 
 /** The access to this computer in the tray: what is going on, pause, switch it off now. */
@@ -1061,6 +1134,10 @@ function machineItems(): Electron.MenuItemConstructorOptions[] {
       : (r ? 'Доступ агента: ' : 'Agent access: ') + v.state;
   return [
     { label: status, enabled: false },
+    ...(v.watching.screen.length + v.watching.sound.length === 0 ? [] : [
+      { label: watchLine(v).slice(0, 120).replace(/&/g, '&&'), enabled: false },
+      { label: r ? 'Прекратить и больше не показывать' : 'Stop and show no more', click: () => void machine.watchOff() },
+    ]),
     { label: v.paused ? (r ? 'Продолжить' : 'Resume') : (r ? 'Пауза' : 'Pause'), click: () => machine.pause(!v.paused) },
     { label: r ? 'Отключить доступ сейчас' : 'Switch the access off now', click: () => void machine.setEnabled(false) },
     { type: 'separator' },
@@ -1069,8 +1146,7 @@ function machineItems(): Electron.MenuItemConstructorOptions[] {
 
 function createTray(): void {
   try {
-    const image = nativeImage.createFromPath(icon).resize({ width: process.platform === 'darwin' ? 18 : 16 });
-    tray = new Tray(image);
+    tray = new Tray(trayImage(null));
     tray.setToolTip('Mercurius');
     tray.on('click', bringBack);
     updateTray();
