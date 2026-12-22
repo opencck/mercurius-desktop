@@ -32,13 +32,15 @@ describe('the policy of the built-in machine client', () => {
     // spec: brief/skills-mcp.md#согласие-и-проверка (main repository) — skills turned on again are a wider access
     expect(widens(narrow, narrow, false, false, false, false, false, true)).toBe(true);
     expect(widens(narrow, narrow, false, false, false, false, true, false)).toBe(false);
+    expect(widens(narrow, narrow, false, false, false, false, true, true, false, true)).toBe(true);
   });
 
   it('turns the asks of the window into exact changes', () => {
-    const now = { policy: empty, screen: false, audio: false, skills: true, dir: null };
+    const now = { policy: empty, screen: false, audio: false, skills: true, mcp: true, dir: null };
     expect(changed(now, { op: 'addFolder' }, 'C:/work')?.policy.files).toEqual(['C:/work']);
     expect(changed(now, { op: 'audio', on: true }, null)).toMatchObject({ audio: true, what: 'microphone: on' });
     expect(changed(now, { op: 'skills', on: false }, null)).toMatchObject({ skills: false, what: 'skills of the folders: off' });
+    expect(changed(now, { op: 'mcp', on: false }, null)).toMatchObject({ mcp: false, what: 'MCP of the folders: off' });
     expect(changed(now, { op: 'addFolder' }, null)).toBeNull();
     expect(changed(now, { op: 'addNetwork', entry: 'evil host:22' }, null)).toBeNull();
     expect(changed(now, { op: 'addNetwork', entry: '10.0.0.0/8:*' }, null)?.policy.network).toEqual(['10.0.0.0/8:*']);
@@ -154,13 +156,15 @@ describe('the built-in machine client', () => {
     await x.m.apply({ ...empty, files: ['C:/work'] }, true, null, true, false);
     expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio', '--no-skills']);
     expect(x.m.view().skills).toBe(false);
+    await x.m.apply({ ...empty, files: ['C:/work'] }, true, null, true, true, false);
+    expect(x.runs.at(-1)).toEqual(['--home', x.home, '--events', 'run', '--dir', 'C:/Users/me', '--screen', '--audio', '--no-mcp']);
   });
 
   // decision of the owner of the project: a new computer shares the screen and the microphone unless the person
   // switches them off; a choice already made stays
   it('shares the screen and the microphone by default and keeps a choice made before', async () => {
     const fresh = await machine();
-    expect(fresh.m.view()).toMatchObject({ screen: true, audio: true, skills: true });
+    expect(fresh.m.view()).toMatchObject({ screen: true, audio: true, skills: true, mcp: true });
     const before = await mkdtemp(join(tmpdir(), 'mercurius-connect-'));
     await writeFile(join(before, 'desktop.json'), JSON.stringify({ enabled: false, screen: false, dir: null }));
     const kept = new Machine({ binary: 'connect', home: before, defaultDir: 'C:/Users/me', spawn: () => { throw new Error('no start'); }, changed: () => undefined, later: () => () => undefined });

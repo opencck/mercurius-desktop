@@ -24,12 +24,12 @@ const SCREEN_QUIET = 10000;
 export type Spawner = (file: string, args: string[], env: Record<string, string>) => ChildProcessWithoutNullStreams;
 
 /** What the main process keeps of the machine besides the policy (the folder of the client has the key). */
-export type MachineSettings = { enabled: boolean; screen: boolean; audio: boolean; skills: boolean; dir: string | null };
+export type MachineSettings = { enabled: boolean; screen: boolean; audio: boolean; skills: boolean; mcp: boolean; dir: string | null };
 // spec: brief/connections.md#экран-и-ввод (main repository) — the screen and the microphone are shared by default
 //       (decision of the owner of the project); the dialog of joining names both, and the person switches them off
 // spec: brief/skills-mcp.md#согласие-и-проверка (main repository) — the skills of the folders too: the switch is the
 //       consent, on unless the person turns it off
-export const DEFAULT_MACHINE: MachineSettings = { enabled: false, screen: true, audio: true, skills: true, dir: null };
+export const DEFAULT_MACHINE: MachineSettings = { enabled: false, screen: true, audio: true, skills: true, mcp: true, dir: null };
 
 const SHELLS = ['bash', 'cmd', 'powershell'] as const;
 const PROJECT = /^[0-9]{1,18}$/;
@@ -72,7 +72,7 @@ export function policyFile(p: MachinePolicy): string {
 }
 
 /** Whether the change gives the agent more than before: then the person confirms it in a dialog first. */
-export function widens(before: MachinePolicy, after: MachinePolicy, screenBefore: boolean, screenAfter: boolean, audioBefore = false, audioAfter = false, skillsBefore = true, skillsAfter = true): boolean {
+export function widens(before: MachinePolicy, after: MachinePolicy, screenBefore: boolean, screenAfter: boolean, audioBefore = false, audioAfter = false, skillsBefore = true, skillsAfter = true, mcpBefore = true, mcpAfter = true): boolean {
   const added = (a: string[], b: string[]): boolean => b.some(x => !a.includes(x));
   // an empty list of shells or folders means "all" to the client: becoming empty widens
   const emptied = (a: string[], b: string[]): boolean => a.length > 0 && b.length === 0;
@@ -84,7 +84,9 @@ export function widens(before: MachinePolicy, after: MachinePolicy, screenBefore
     || (!screenBefore && screenAfter)
     // spec: brief/connections.md#звук-с-машины (main repository) — the microphone hears the people near the computer
     || (!audioBefore && audioAfter)
-    || (!skillsBefore && skillsAfter);
+    || (!skillsBefore && skillsAfter)
+    // spec: brief/skills-mcp.md#согласие-и-что-видит-сервер (main repository) — the MCP entries run programs here
+    || (!mcpBefore && mcpAfter);
 }
 
 /** One event line of the client; null — not an event of its form. */
@@ -169,6 +171,7 @@ export class Machine {
         screen: typeof v.screen === 'boolean' ? v.screen : DEFAULT_MACHINE.screen,
         audio: typeof v.audio === 'boolean' ? v.audio : DEFAULT_MACHINE.audio,
         skills: typeof v.skills === 'boolean' ? v.skills : DEFAULT_MACHINE.skills,
+        mcp: typeof v.mcp === 'boolean' ? v.mcp : DEFAULT_MACHINE.mcp,
         dir: typeof v.dir === 'string' && v.dir.length <= 1024 ? v.dir : null,
       };
     } catch {
@@ -193,6 +196,7 @@ export class Machine {
       audio: this.settings.audio,
       audioActive: this.audioActive,
       skills: this.settings.skills,
+      mcp: this.settings.mcp,
       dir: this.settings.dir ?? this.host.defaultDir,
       device: this.device,
       policy: this.policy,
@@ -228,6 +232,7 @@ export class Machine {
       ...(this.settings.screen ? ['--screen'] : []),
       ...(this.settings.audio ? ['--audio'] : []),
       ...(this.settings.skills ? [] : ['--no-skills']),
+      ...(this.settings.mcp ? [] : ['--no-mcp']),
       ...extra,
     ];
   }
@@ -439,15 +444,19 @@ export class Machine {
     return this.settings.skills;
   }
 
+  mcpOn(): boolean {
+    return this.settings.mcp;
+  }
+
   /**
    * Writes a policy the person chose (the caller asked for confirmation when it widens) and makes the client read it:
    * `reload` for the policy, a restart for the screen, the microphone and the folder of work (they are flags of the
    * client).
    */
-  async apply(policy: MachinePolicy, screen: boolean, dir: string | null, audio = this.settings.audio, skills = this.settings.skills): Promise<void> {
-    const restart = screen !== this.settings.screen || audio !== this.settings.audio || skills !== this.settings.skills || dir !== this.settings.dir;
+  async apply(policy: MachinePolicy, screen: boolean, dir: string | null, audio = this.settings.audio, skills = this.settings.skills, mcp = this.settings.mcp): Promise<void> {
+    const restart = screen !== this.settings.screen || audio !== this.settings.audio || skills !== this.settings.skills || mcp !== this.settings.mcp || dir !== this.settings.dir;
     this.policy = policy;
-    this.settings = { ...this.settings, screen, audio, skills, dir };
+    this.settings = { ...this.settings, screen, audio, skills, mcp, dir };
     await this.onDisk(async () => {
       await mkdir(this.host.home, { recursive: true, mode: 0o700 });
       await writeFile(this.policyPath() + '.tmp', policyFile(policy), { mode: 0o600 });
@@ -466,7 +475,7 @@ export class Machine {
   }
 }
 
-export type Access = { policy: MachinePolicy; screen: boolean; audio: boolean; skills: boolean; dir: string | null };
+export type Access = { policy: MachinePolicy; screen: boolean; audio: boolean; skills: boolean; mcp: boolean; dir: string | null };
 
 /**
  * The access after a change the person asked for; `folder` — the folder chosen in the dialog (for the changes that
@@ -496,6 +505,8 @@ export function changed(now: Access, change: MachineChange, folder: string | nul
       return { ...now, audio: change.on, what: `microphone: ${change.on ? 'on' : 'off'}` };
     case 'skills':
       return { ...now, skills: change.on, what: `skills of the folders: ${change.on ? 'on' : 'off'}` };
+    case 'mcp':
+      return { ...now, mcp: change.on, what: `MCP of the folders: ${change.on ? 'on' : 'off'}` };
     case 'workDir':
       return folder === null ? null : { ...now, dir: folder, what: `folder of work: ${folder}` };
     case 'projectFolder':

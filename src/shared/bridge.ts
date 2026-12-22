@@ -68,6 +68,8 @@ export type MachineView = {
   audioActive: boolean;
   /** the agent may use the skills in .mercurius/skills of the working folder and of the folders of projects */
   skills: boolean;
+  /** the agent may run the MCP entries of .mcp.json of the working folder and of the folders of projects */
+  mcp: boolean;
   dir: string | null;
   device: { name: string; fingerprint: string } | null;
   policy: MachinePolicy;
@@ -83,6 +85,7 @@ export type MachineChange =
   | { op: 'screen'; on: boolean }
   | { op: 'audio'; on: boolean }
   | { op: 'skills'; on: boolean }
+  | { op: 'mcp'; on: boolean }
   | { op: 'workDir' }
   | { op: 'projectFolder'; project: string; name: string }
   | { op: 'unbindProject'; project: string };
