@@ -20,6 +20,8 @@ const BACKOFF = [1000, 2000, 5000, 15000, 30000, 60000];
 const STOP_WAIT = 5000;
 /** the strip of the screen stays this long after the last action of the agent: the client never says it is done */
 const SCREEN_QUIET = 10000;
+/** how long the mark of a command or a file stays after the last one ended: a short one is seen too */
+const WORK_QUIET = 3000;
 
 export type Spawner = (file: string, args: string[], env: Record<string, string>) => ChildProcessWithoutNullStreams;
 
@@ -154,6 +156,11 @@ export class Machine {
   /** the last action on the screen: only its quiet while takes the strip away */
   private screenTurn = 0;
   private audioActive = false;
+  private working = false;
+  /** the commands going on, by their number */
+  private commands = new Set<unknown>();
+  /** the last command or file: only its quiet while takes the mark away */
+  private workTurn = 0;
   /** the live views now, by the number the client gave them */
   private views = new Map<number, { kind: 'screen' | 'sound'; viewer: string }>();
   private device: MachineView['device'] = null;
@@ -216,6 +223,7 @@ export class Machine {
       paused: this.paused,
       screen: this.settings.screen,
       screenActive: this.screenActive,
+      working: this.working,
       audio: this.settings.audio,
       audioActive: this.audioActive,
       skills: this.settings.skills,
@@ -311,6 +319,8 @@ export class Machine {
       this.child = null;
       this.screenActive = false;
       this.audioActive = false;
+      this.working = false;
+      this.commands.clear();
       this.views.clear();
       this.paused = false;
       if (this.ended || this.state === 'refused') {
@@ -388,8 +398,31 @@ export class Machine {
       }
     } else if (e.event === 'watch') {
       this.takeView(f);
+    } else if (e.event === 'exec' || e.event === 'file') {
+      this.takeWork(e.event, f);
     }
     this.emit();
+  }
+
+  /** A command began or ended, a file was read or written: the mark in the tray while it goes on and a moment after. */
+  private takeWork(event: string, f: MachineEvent['fields']): void {
+    if (event === 'exec') {
+      if (f.phase === 'start') {
+        this.commands.add(f.id);
+      } else {
+        this.commands.delete(f.id);
+      }
+    }
+    this.working = true;
+    const turn = ++this.workTurn;
+    if (this.commands.size === 0) {
+      this.host.later(WORK_QUIET, () => {
+        if (turn === this.workTurn && this.working) {
+          this.working = false;
+          this.emit();
+        }
+      });
+    }
   }
 
   /** A live view began or ended: who it is, and what they see and hear now. */

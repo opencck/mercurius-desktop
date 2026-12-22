@@ -192,6 +192,22 @@ describe('the built-in machine client', () => {
     expect(x.m.view().screenActive).toBe(false);
   });
 
+  // spec: brief/connections.md#живой-экран-и-звук (main repository) — the mark in the tray
+  it('knows when the agent runs commands and a moment after the last one', async () => {
+    const x = await machine();
+    await writeFile(join(x.home, 'device.key'), 'key');
+    await x.m.setEnabled(true);
+    x.children[0]!.say({ event: 'exec', phase: 'start', id: 1, command: 'a' });
+    x.children[0]!.say({ event: 'exec', phase: 'start', id: 2, command: 'b' });
+    x.children[0]!.say({ event: 'exec', phase: 'end', id: 1, command: 'a' });
+    await until(() => x.m.view().journal.length === 3);
+    expect([x.m.view().working, x.timers.length], 'the second goes on').toEqual([true, 0]);
+    x.children[0]!.say({ event: 'exec', phase: 'end', id: 2, command: 'b' });
+    await until(() => x.timers.length === 1);
+    x.timers.shift()!();
+    expect(x.m.view().working).toBe(false);
+  });
+
   it('knows when the agent records the microphone', async () => {
     const x = await machine();
     await writeFile(join(x.home, 'device.key'), 'key');

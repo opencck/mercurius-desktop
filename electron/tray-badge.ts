@@ -1,17 +1,18 @@
-// The mark on the icon of the tray while the screen or the sound of this computer goes out: a round dot in the corner,
-// its colour says what — the strip over the screen hides by itself, the dot stays until it is over.
+// The mark on the icon of the tray while the agent works on this computer or its screen or sound goes out: a round dot
+// in the corner, its colour says what — the strip over the screen hides by itself, the dot stays until it is over.
 // spec: brief/connections.md#живой-экран-и-звук (main repository)
 
-export type Going = 'screen' | 'sound' | 'both' | null;
+export type Going = 'screen' | 'sound' | 'both' | 'work' | null;
 
 /** red, green, blue of the dot */
 export const COLOURS: Record<NonNullable<Going>, [number, number, number]> = {
   screen: [59, 130, 246],
   sound: [245, 158, 11],
   both: [239, 68, 68],
+  work: [34, 197, 94],
 };
 
-export const goingOf = (screen: boolean, sound: boolean): Going => (screen && sound ? 'both' : screen ? 'screen' : sound ? 'sound' : null);
+export const goingOf = (screen: boolean, sound: boolean, work = false): Going => (screen && sound ? 'both' : screen ? 'screen' : sound ? 'sound' : work ? 'work' : null);
 
 /** The unread count a page says, as the system takes it: a whole number up to 99; null — not a count. */
 export const countOf = (n: unknown): number | null => (typeof n === 'number' && Number.isInteger(n) && n >= 0 ? Math.min(99, n) : null);

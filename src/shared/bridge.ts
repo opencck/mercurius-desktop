@@ -62,6 +62,8 @@ export type MachineView = {
   screen: boolean;
   /** the agent is using the screen now */
   screenActive: boolean;
+  /** the agent runs a command or works with files here now */
+  working: boolean;
   /** the agent may record the microphone */
   audio: boolean;
   /** the agent is recording the microphone now */

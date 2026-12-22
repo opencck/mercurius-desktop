@@ -8,7 +8,7 @@ import type { Cipher } from '../electron/keystore.js';
 import { loginFetch } from '../electron/login.js';
 import { OfflineFiles } from '../electron/offline-store.js';
 import { DEFAULT_PREFS, isPagePref, loadPrefs, placeOf, savePrefs } from '../electron/prefs.js';
-import { countOf } from '../electron/tray-badge.js';
+import { countOf, goingOf, withDot } from '../electron/tray-badge.js';
 
 /** a cipher that marks what it encrypted, so a test sees nothing is written in the clear */
 const cipher = (available = true): Cipher => ({
@@ -24,6 +24,15 @@ const cipher = (available = true): Cipher => ({
 });
 const dir = () => mkdtemp(join(tmpdir(), 'mercurius-desktop-'));
 const agent = (id: string, server = 'https://a.example'): Agent => ({ id, title: '', server, key: '-----BEGIN PRIVATE KEY-----x', serverKey: 'SHA256:' + 'A'.repeat(43) });
+
+describe('the mark in the tray', () => {
+  it('says what goes on, the screen and the sound before a command', () => {
+    expect([goingOf(true, true, true), goingOf(true, false, true), goingOf(false, true), goingOf(false, false, true), goingOf(false, false)]).toEqual(['both', 'screen', 'sound', 'work', null]);
+    const drawn = withDot(new Uint8Array(32 * 32 * 4), 32, 32, 'work');
+    expect([...drawn.slice((22 * 32 + 22) * 4, (22 * 32 + 22) * 4 + 4)]).toEqual([94, 197, 34, 255]);
+    expect(drawn[3], 'the rest of the icon is as it was').toBe(0);
+  });
+});
 
 describe('the agents of this computer', () => {
   it('keeps several agents with their keys encrypted and which one is shown', async () => {

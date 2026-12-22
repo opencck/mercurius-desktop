@@ -1106,13 +1106,17 @@ function updateTray(): void {
   tray.setContextMenu(Menu.buildFromTemplate(items));
   const v = machine.view();
   const people = [...new Set([...v.watching.screen, ...v.watching.sound])];
-  const going = goingOf(v.screenActive || v.watching.screen.length > 0, v.audioActive || v.watching.sound.length > 0);
+  const going = goingOf(v.screenActive || v.watching.screen.length > 0, v.audioActive || v.watching.sound.length > 0, v.working);
   if (going !== trayGoing) {
     trayGoing = going;
     tray.setImage(trayImage(going));
   }
   if (people.length > 0) {
     tray.setToolTip('Mercurius — ' + watchLine(v).slice(0, 100));
+    return;
+  }
+  if (going !== null) {
+    tray.setToolTip(ru() ? 'Mercurius — агент работает на этом компьютере' : 'Mercurius — the agent works on this computer');
     return;
   }
   tray.setToolTip(v.enabled && v.state === 'online' && !v.paused ? (ru() ? 'Mercurius — агент подключён к этому компьютеру' : 'Mercurius — the agent is connected to this computer') : 'Mercurius');
