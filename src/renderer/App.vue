@@ -301,6 +301,9 @@ onUnmounted(() => {
     <AppShell v-else :server="server" :state="shellState" :mode="mode" :session="session" :open-link="openLink" @sign-out="signOut" @update:mode="setMode">
       <template #agent>
         <AgentMenu :agents="agentList" :current="currentAgent" @select="select" @add="addAgent" @forget="forgetAgent" />
+      </template>
+      <!-- spec: brief/client-app.md#доступ-агента-к-устройству-из-клиента (main repository) — beside the dictation -->
+      <template #device>
         <UButton
           size="sm" variant="ghost" :color="machineOnline ? 'success' : 'neutral'" icon="i-lucide-monitor-smartphone"
           :aria-label="t('machine.title')" :title="t('machine.title')" data-machine-button @click="machineOpen = true"

@@ -66,6 +66,8 @@ export type MachineView = {
   audio: boolean;
   /** the agent is recording the microphone now */
   audioActive: boolean;
+  /** the agent may use the skills in .mercurius/skills of the working folder and of the folders of projects */
+  skills: boolean;
   dir: string | null;
   device: { name: string; fingerprint: string } | null;
   policy: MachinePolicy;
@@ -80,6 +82,7 @@ export type MachineChange =
   | { op: 'removeNetwork'; entry: string }
   | { op: 'screen'; on: boolean }
   | { op: 'audio'; on: boolean }
+  | { op: 'skills'; on: boolean }
   | { op: 'workDir' }
   | { op: 'projectFolder'; project: string; name: string }
   | { op: 'unbindProject'; project: string };

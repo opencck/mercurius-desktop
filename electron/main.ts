@@ -579,6 +579,7 @@ handle('machine:join', async (server: unknown, serverKey: unknown, code: unknown
     `network: ${p.network.length === 0 ? (ru() ? 'нет' : 'none') : p.network.join(', ')}`,
     `screen: ${machine.screenOn() ? 'on' : 'off'}`,
     `microphone: ${machine.audioOn() ? 'on' : 'off'}`,
+    `${ru() ? 'скиллы папок (.mercurius/skills)' : 'skills of the folders (.mercurius/skills)'}: ${machine.skillsOn() ? 'on' : 'off'}`,
   ].join('\n');
   const ok = await confirm(
     ru() ? 'Дать агенту доступ к этому компьютеру?' : 'Give the agent access to this computer?',
@@ -626,7 +627,7 @@ handle('machine:change', async (raw: unknown): Promise<MachineView | null> => {
   if (picks && folder === null) {
     return null;
   }
-  const now = { policy: machine.currentPolicy(), screen: machine.screenOn(), audio: machine.audioOn(), dir: machine.view().dir };
+  const now = { policy: machine.currentPolicy(), screen: machine.screenOn(), audio: machine.audioOn(), skills: machine.skillsOn(), dir: machine.view().dir };
   let next;
   try {
     next = changed(now, change, folder);
@@ -636,11 +637,11 @@ handle('machine:change', async (raw: unknown): Promise<MachineView | null> => {
   if (next === null) {
     return null;
   }
-  const more = widens(now.policy, next.policy, now.screen, next.screen, now.audio, next.audio) || next.dir !== now.dir;
+  const more = widens(now.policy, next.policy, now.screen, next.screen, now.audio, next.audio, now.skills, next.skills) || next.dir !== now.dir;
   if (more && !(await confirm(ru() ? 'Расширить доступ агента к этому компьютеру?' : 'Give the agent more access to this computer?', next.what))) {
     return null;
   }
-  await machine.apply(next.policy, next.screen, next.dir, next.audio);
+  await machine.apply(next.policy, next.screen, next.dir, next.audio, next.skills);
   return machine.view();
 }, null);
 

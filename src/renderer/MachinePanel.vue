@@ -168,6 +168,7 @@ onUnmounted(() => stops.forEach(s => s()));
 
       <USwitch :model-value="view.screen" :label="t('machine.screen')" @update:model-value="change({ op: 'screen', on: $event })" />
       <USwitch :model-value="view.audio" :label="t('machine.audio')" @update:model-value="change({ op: 'audio', on: $event })" />
+      <USwitch :model-value="view.skills" :label="t('machine.skills')" data-machine-skills @update:model-value="change({ op: 'skills', on: $event })" />
 
       <section class="flex flex-col gap-1">
         <h3 class="font-medium">{{ t('machine.journal') }}</h3>
