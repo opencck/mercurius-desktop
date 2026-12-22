@@ -13,6 +13,9 @@ export const COLOURS: Record<NonNullable<Going>, [number, number, number]> = {
 
 export const goingOf = (screen: boolean, sound: boolean): Going => (screen && sound ? 'both' : screen ? 'screen' : sound ? 'sound' : null);
 
+/** The unread count a page says, as the system takes it: a whole number up to 99; null — not a count. */
+export const countOf = (n: unknown): number | null => (typeof n === 'number' && Number.isInteger(n) && n >= 0 ? Math.min(99, n) : null);
+
 /** Draws the dot into a bitmap (BGRA, premultiplied) of an icon, in its lower right corner, with a clear rim. */
 export function withDot(bitmap: Uint8Array, width: number, height: number, going: NonNullable<Going>): Uint8Array {
   const out = Uint8Array.from(bitmap);

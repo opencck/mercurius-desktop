@@ -144,6 +144,8 @@ export interface Bridge {
   onPrefs(fn: (view: DesktopPrefsView) => void): () => void;
   setPref(key: keyof DesktopPrefs, value: boolean): Promise<DesktopPrefsView>;
   notify(notice: SystemNotice): void;
+  /** how many messages are unread, for the icon of the app */
+  unread(count: number): void;
   /** the person clicked a notification: the chat to open */
   onOpenChat(fn: (chat: string) => void): () => void;
   saveFile(path: string, name: string): Promise<SaveResult>;

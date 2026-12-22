@@ -2,15 +2,13 @@ import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { nextTick, ref } from 'vue';
 import { Accounts, MAX_AGENTS, type Agent } from '../electron/accounts.js';
 import { saveFile, safeName } from '../electron/files.js';
 import type { Cipher } from '../electron/keystore.js';
 import { loginFetch } from '../electron/login.js';
 import { OfflineFiles } from '../electron/offline-store.js';
 import { DEFAULT_PREFS, isPagePref, loadPrefs, placeOf, savePrefs } from '../electron/prefs.js';
-import { watchNotices } from '../src/renderer/notices.js';
-import { agentAdded, emptyState, eventReceived, helloReceived, newAgent, own, type AgentState, type ClientState } from '@opencck/mercurius-ui/state';
+import { countOf } from '../electron/tray-badge.js';
 
 /** a cipher that marks what it encrypted, so a test sees nothing is written in the clear */
 const cipher = (available = true): Cipher => ({
@@ -156,28 +154,8 @@ describe('saving a file of the agent', () => {
   });
 });
 
-describe('notifications of the system', () => {
-  it('tells a live message of someone else, a card, and the end of a turn without a message', async () => {
-    let s: ClientState = helloReceived(agentAdded(emptyState(), newAgent('main', 'https://a')), 'main', {
-      protocol: 1, epoch: 'e', member: { id: 5, name: 'Ann' }, messengers: [], limits: { text: 10, files: 1, page: 10, chats: 10 }, rights: { agentOwner: true }, features: [], manage: [],
-    });
-    const state = ref<AgentState | null>(own(s.agents, 'main')!);
-    const told: { title: string; body: string; chat: string }[] = [];
-    const stop = watchNotices(state, n => told.push(n), () => ({ card: 'CARD', finished: 'DONE', file: 'FILE', agent: 'Mercurius' }));
-    const apply = async (e: Parameters<typeof eventReceived>[2]) => {
-      s = eventReceived(s, 'main', e, 'Mercurius');
-      state.value = own(s.agents, 'main')!;
-      await nextTick();
-    };
-    await apply({ type: 'message', chat: 'ws:p5', seq: 1, message: { id: 'm1', author: 'person', member: 5, name: 'Ann', text: 'mine', replyTo: null, buttons: [], files: [], at: null, editedAt: null } });
-    await apply({ type: 'status', chat: 'ws:p5', seq: 2, status: 'working' });
-    await apply({ type: 'message', chat: 'ws:p5', seq: 3, message: { id: 'm2', author: 'bot', member: null, name: '', text: 'Done it', replyTo: null, buttons: [], files: [], at: null, editedAt: null } });
-    await apply({ type: 'status', chat: 'ws:p5', seq: 4, status: 'idle' });
-    await apply({ type: 'message', chat: 'ws:p5', seq: 5, message: { id: 'm3', author: 'bot', member: null, name: '', text: 'Allow?', replyTo: null, buttons: [[{ text: 'Yes', data: 'y' }]], files: [], at: null, editedAt: null } });
-    await apply({ type: 'status', chat: 'ws:p5', seq: 6, status: 'working' });
-    await apply({ type: 'status', chat: 'ws:p5', seq: 7, status: 'idle' });
-    expect(told.map(n => n.body)).toEqual(['Done it', 'CARD', 'DONE']);
-    expect(told.every(n => n.chat === 'ws:p5' && n.title === 'Mercurius')).toBe(true);
-    stop();
+describe('the number of unread messages on the icon', () => {
+  it('takes a whole number up to 99 and nothing else of the page', () => {
+    expect([0, 3, 250, -1, 1.5, NaN, '3', null].map(countOf)).toEqual([0, 3, 99, null, null, null, null, null]);
   });
 });

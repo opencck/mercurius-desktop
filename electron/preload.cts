@@ -69,6 +69,7 @@ const bridge: Bridge = {
   prefs: () => ipcRenderer.invoke('prefs:get'),
   setPref: (key, value) => ipcRenderer.invoke('prefs:set', String(key), value === true),
   notify: (n) => { ipcRenderer.send('system:notify', { title: String(n.title), body: String(n.body), chat: String(n.chat) }); },
+  unread: (n) => { ipcRenderer.send('system:unread', Number(n)); },
   onOpenChat: (fn) => {
     const h = (_e: IpcRendererEvent, chat: unknown) => {
       if (typeof chat === 'string') {

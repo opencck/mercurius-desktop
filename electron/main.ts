@@ -25,7 +25,7 @@ import { LinkHub } from './links.js';
 import { loginFetch } from './login.js';
 import { OfflineFiles } from './offline-store.js';
 import { changed, Machine, widens, type StripNotice } from './machine.js';
-import { goingOf, withDot, type Going } from './tray-badge.js';
+import { countOf, goingOf, withDot, type Going } from './tray-badge.js';
 import { LocalDictation } from './dictation.js';
 import updater from 'electron-updater';
 import { EVERY, latest, macDownload, newer, sameRelease, updateWay, type Release, type UpdateWay } from './update.js';
@@ -921,6 +921,21 @@ listen('edit:copyImage', () => {
   }
 });
 
+// spec: brief/client-app.md#уведомления-и-отметки (main repository) — the number on the icon: macOS and Linux draw it,
+// Windows shows a dot over the button of the taskbar
+listen('system:unread', (n) => {
+  const count = countOf(n);
+  if (count === null || caller?.id !== 'main') {
+    return;
+  }
+  app.setBadgeCount(count);
+  if (process.platform === 'win32') {
+    const side = 32;
+    window?.setOverlayIcon(count === 0 ? null
+      : nativeImage.createFromBitmap(Buffer.from(withDot(new Uint8Array(side * side * 4), side, side, 'both')), { width: side, height: side, scaleFactor: 2 }), count === 0 ? '' : String(count));
+  }
+});
+
 listen('system:notify', (n) => {
   const now = Date.now();
   // every window hears the same agent: only the first one tells, and not while a window of the app is in front
@@ -950,6 +965,11 @@ listen('system:notify', (n) => {
     notices.delete(oldest!);
   }
   notice.show();
+  // the button of the taskbar asks for attention until the window is looked at
+  if (window !== null && !window.isFocused()) {
+    window.flashFrame(true);
+    window.once('focus', () => window?.flashFrame(false));
+  }
 });
 
 /** Shows the windows of the app, the first one in front, made again if it was closed. */
