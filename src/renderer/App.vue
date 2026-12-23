@@ -9,7 +9,7 @@ import {
   AgentMenu, AppShell, CAPABILITIES, ChatScreen, ConsoleScreen, LinkConfirm, ManageScreen, NoticeBar, NoticeSettings, SignIn, t, useLinkConfirm, useSettings,
 } from '@opencck/mercurius-ui';
 import type { ShellMode } from '@opencck/mercurius-ui';
-import { clearDrafts, createAppWindow, createImages, createSession, NOTICE_SETTINGS, unreadAll, watchNotices, type AppWindow, type OfflineStore, type Session } from '@opencck/mercurius-ui/app';
+import { clearDrafts, createAppWindow, createImages, createSession, NOTICE_SETTINGS, unreadOfProject, watchNotices, type AppWindow, type OfflineStore, type Session } from '@opencck/mercurius-ui/app';
 import { desktopWindowHost } from './windows.js';
 import type { FileRef } from '@opencck/mercurius-ui/protocol';
 import { CARRIER_EDIT, type Capabilities } from '@opencck/mercurius-ui/carrier';
@@ -264,8 +264,8 @@ onMounted(async () => {
   stops.push(watchNotices(agent, (n) => bridge.notify(n), () => ({
     card: t('desktop.noticeCard'), finished: t('desktop.noticeFinished'), file: t('desktop.noticeFile'), agent: 'Mercurius',
   }), { wants: kind => settings.state[NOTICE_SETTINGS[kind]] === 'on' }));
-  // spec: brief/client-app.md#уведомления-и-отметки (main repository) — the number on the icon, and a chat read when the window is looked at
-  stops.push(watch(() => unreadAll(agent.value), n => bridge.unread(n)));
+  // spec: brief/client-app.md#уведомления-и-отметки (main repository) — the unread of the project chosen on the icon, and a chat read when the window is looked at
+  stops.push(watch(() => unreadOfProject(agent.value, win.value?.self.value.project ?? null), n => bridge.unread(n)));
   const seen = (): void => session.value?.seen();
   window.addEventListener('focus', seen);
   stops.push(() => window.removeEventListener('focus', seen));
