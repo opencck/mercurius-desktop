@@ -59,6 +59,8 @@ folder.
   did not leave can be sent again without being sent twice.
 - **Chats** — the chats you see, by project; open one to read and write in it.
 - **Projects** — name, goal, status and your access.
+- **Files and git** — the folder of yours, of a project and of your connected machine: the tree, files with an editor,
+  changes, history, branches, who wrote each line; commit, fetch, pull and push.
 - **Settings** in the header — language (English, Russian, Chinese), theme (dark, black, light), palette of the console; the last view is remembered; kept on this
   computer and applied on the sign-in screen too.
 
