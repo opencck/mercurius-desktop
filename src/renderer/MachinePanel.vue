@@ -174,6 +174,7 @@ onUnmounted(() => stops.forEach(s => s()));
 
       <section class="flex flex-col gap-2">
         <h3 class="font-medium">{{ t('machine.files') }}</h3>
+        <p class="text-xs text-muted" data-machine-explorer>{{ t('machine.explorer') }}</p>
         <p v-if="view.policy.files.length === 0" class="text-xs text-muted">{{ t('machine.filesDefault') }}</p>
         <div v-for="f in view.policy.files" :key="f" class="flex items-center gap-2">
           <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ f }}</span>
