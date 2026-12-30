@@ -13,7 +13,7 @@ const IMAGE = /^image\/(png|jpeg|gif|webp|avif)$/;
 const AUDIO = /^audio\/(webm|ogg|mpeg|mp4|aac|wav|x-wav|flac)$/;
 const VIDEO = /^video\/(mp4|webm)$/;
 /** the bound of what is shown as text, the one of the page (MAX_TEXT) */
-export const MAX_TEXT = 512 * 1024;
+export const MAX_TEXT = 10 * 1024 * 1024;
 const TIMEOUT = 300_000;
 /** the bound of a video, the one of the page (MAX_VIDEO) */
 export const MAX_VIDEO = 200_000_000;
