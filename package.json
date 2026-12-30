@@ -1,6 +1,6 @@
 {
   "name": "mercurius-desktop",
-  "version": "0.21.3",
+  "version": "0.21.4",
   "private": true,
   "description": "Desktop client of the Mercurius agent: sign in, chats, projects and the private chat",
   "license": "MIT",
@@ -28,7 +28,7 @@
     "@iconify/utils": "3.1.8",
     "@iconify/vue": "5.0.6",
     "@nuxt/ui": "4.13.1",
-    "@opencck/mercurius-ui": "git+https://github.com/opencck/mercurius-ui.git#caa42fa58f577deb696909ac09fbed5abc20d46c",
+    "@opencck/mercurius-ui": "git+https://github.com/opencck/mercurius-ui.git#beddf1c1b49d13c9192f80b495cd0a64aa5ee4f8",
     "@types/node": "22.20.7",
     "@types/ws": "8.18.2",
     "@vitejs/plugin-vue": "6.1.1",
