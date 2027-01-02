@@ -9,6 +9,7 @@ import USwitch from '@nuxt/ui/components/Switch.vue';
 import { t } from '@opencck/mercurius-ui';
 import type { Session } from '@opencck/mercurius-ui/app';
 import type { Bridge, MachineChange, MachineEvent, MachineView } from '../shared/bridge.js';
+import { machineLine } from './machine-line.js';
 import { takenFrom } from './unbound.js';
 
 // The access of the agent to this computer: connect it with one button (a code of the agent, then the dialog of the
@@ -98,12 +99,7 @@ function toggleShell(shell: string, on: boolean): void {
   void change({ op: 'shells', shells: on ? [...base, shell] : base.filter(s => s !== shell) });
 }
 
-function line(e: MachineEvent): string {
-  const f = e.fields;
-  const parts = [f.phase, f.op ?? f.shell ?? f.action, f.command ?? f.path ?? (f.host === undefined ? undefined : `${String(f.host)}:${String(f.port)}`), f.state, f.reason ?? f.message]
-    .filter(x => x !== undefined && x !== null && x !== '');
-  return parts.map(String).join(' · ');
-}
+const line = (e: MachineEvent): string => machineLine(e.event, e.fields, t);
 
 const stops: (() => void)[] = [];
 onMounted(async () => {
