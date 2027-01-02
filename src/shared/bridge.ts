@@ -200,6 +200,8 @@ export interface Bridge {
   /** Opens a window of the app (or brings it forward): at a point of the desktop, else at its place. */
   windowOpen(id: string, at: { x: number; y: number } | null, place: unknown): Promise<void>;
   windowFocus(id: string): void;
+  /** Opens a window that shows one thing of a chat; false — there are too many, or the id is not one. */
+  viewerOpen(id: string): Promise<boolean>;
   /** This window goes: its last tab left. */
   windowClose(): void;
   /** Where the pointer is and whether it is over a window of the app. */

@@ -32,7 +32,7 @@ import { EVERY, latest, macDownload, newer, sameRelease, updateWay, type Release
 import { pageMay } from './permissions.js';
 import { EditGate, isEditCommand, spellingOf } from './edit.js';
 import { isPagePref, loadPrefs, placeOf, savePrefs, type Prefs } from './prefs.js';
-import { boundsAtPoint, boundsOfPlace, MIN_HEIGHT, MIN_WIDTH, over, placeOfBounds, type Rect } from './window-place.js';
+import { boundsAtPoint, boundsOfPlace, MIN_HEIGHT, MIN_WIDTH, over, placeOfBounds, type Rect, VIEWER_SIZE, viewerBounds } from './window-place.js';
 import type { AccountView, AgentsView, DesktopPrefsView, MachineChange, MachineView, SaveResult, SignInResult } from '../src/shared/bridge.js';
 
 const MAX_LINE = 2_000;
@@ -1021,7 +1021,7 @@ function openWindow(id: unknown, at: unknown, place: unknown): void {
     focusWindow(open.win);
     return;
   }
-  if (pages.size >= MAX_WINDOWS) {
+  if ([...pages.values()].filter(p => !p.id.startsWith(VIEWER)).length >= MAX_WINDOWS) {
     return;
   }
   const where = point(at);
@@ -1029,6 +1029,27 @@ function openWindow(id: unknown, at: unknown, place: unknown): void {
   const bounds = where !== null ? boundsAtPoint(where, { width: 1100, height: 760 }, areas()) : kept !== null ? boundsOfPlace(kept, areas()) : null;
   createPage(id, true, bounds, where === null && kept?.maximized === true);
 }
+// spec: brief/client-app.md#окно-просмотра (main repository) — a window that shows one thing of a chat: the page of the app
+//       asks for it by an id, what to show goes between the pages
+const VIEWER = 'viewer:';
+const MAX_VIEWERS = 8;
+handle('viewers:open', (id: unknown): boolean => {
+  const open = [...pages.values()].filter(p => p.id.startsWith(VIEWER));
+  if (typeof id !== 'string' || !/^[a-z0-9]{12}$/.test(id) || open.length >= MAX_VIEWERS || open.some(p => p.id === VIEWER + id)) {
+    return false;
+  }
+  const bounds = viewerBounds(prefs.viewer, open.length, areas());
+  const win = createPage(VIEWER + id, true, bounds ?? { width: 900, height: 760 }, prefs.viewer?.maximized === true);
+  for (const e of ['moved', 'resized', 'maximize', 'unmaximize'] as const) {
+    win.on(e as 'moved', () => {
+      if (!win.isDestroyed()) {
+        prefs = { ...prefs, viewer: { ...win.getNormalBounds(), maximized: win.isMaximized() } };
+        void onDisk(() => savePrefs(prefsFile, prefs)).catch(() => undefined);
+      }
+    });
+  }
+  return true;
+}, false);
 handle('windows:open', (id: unknown, at: unknown, place: unknown) => openWindow(id, at, place), undefined);
 listen('windows:focus', (id) => {
   const open = [...pages.values()].find(p => p.id === id);
@@ -1205,13 +1226,14 @@ function createWindow(visible: boolean): void {
 }
 
 /** A window of the app with the page in it: the first one (`main`) or another window of the member. */
-function createPage(id: string, visible: boolean, bounds: Rect | null, maximized: boolean): BrowserWindow {
+function createPage(id: string, visible: boolean, bounds: Rect | { width: number; height: number } | null, maximized: boolean): BrowserWindow {
+  const views = id.startsWith(VIEWER);
   const win = new BrowserWindow({
     width: bounds?.width ?? 1100,
     height: bounds?.height ?? 760,
-    ...(bounds === null ? {} : { x: bounds.x, y: bounds.y }),
-    minWidth: MIN_WIDTH,
-    minHeight: MIN_HEIGHT,
+    ...(bounds !== null && 'x' in bounds ? { x: bounds.x, y: bounds.y } : {}),
+    minWidth: views ? VIEWER_SIZE.width : MIN_WIDTH,
+    minHeight: views ? VIEWER_SIZE.height : MIN_HEIGHT,
     show: false,
     title: 'Mercurius',
     icon,
@@ -1253,7 +1275,7 @@ function createPage(id: string, visible: boolean, bounds: Rect | null, maximized
       return;
     }
     if (id !== 'main') {
-      if (window !== null && !window.isDestroyed()) {
+      if (!views && window !== null && !window.isDestroyed()) {
         window.webContents.send('window-closed', id);
       }
       return;
@@ -1282,7 +1304,7 @@ function createPage(id: string, visible: boolean, bounds: Rect | null, maximized
       contents.send('spelling', spelling);
     }
   });
-  void win.loadURL(id === 'main' ? pageUrl : pageUrl + '?window=' + id);
+  void win.loadURL(id === 'main' ? pageUrl : views ? pageUrl + '?viewer=' + id.slice(VIEWER.length) : pageUrl + '?window=' + id);
   return win;
 }
 

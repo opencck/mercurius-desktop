@@ -69,6 +69,25 @@ export function boundsAtPoint(point: { x: number; y: number }, size: { width: nu
   return { x, y, width, height };
 }
 
+/** the smallest window of the viewer, and the step a next one stands aside by */
+export const VIEWER_SIZE = { width: 360, height: 280 };
+const ASIDE = 24;
+
+/** Where a window of the viewer opens: where the last one stood, a step aside for each that is open; null — in the middle. */
+export function viewerBounds(last: Rect | null, open: number, areas: Rect[]): Rect | null {
+  const area = last === null ? undefined : areas.find(a => last.x + last.width / 2 >= a.x && last.x + last.width / 2 < a.x + a.width && last.y >= a.y - ASIDE && last.y < a.y + a.height);
+  if (last === null || area === undefined) {
+    return null;
+  }
+  const width = Math.min(area.width, Math.max(VIEWER_SIZE.width, last.width));
+  const height = Math.min(area.height, Math.max(VIEWER_SIZE.height, last.height));
+  return {
+    x: Math.min(area.x + area.width - width, Math.max(area.x, last.x + ASIDE * open)),
+    y: Math.min(area.y + area.height - height, Math.max(area.y, last.y + ASIDE * open)),
+    width, height,
+  };
+}
+
 /** Whether a point of the desktop is over one of the rectangles (the windows of the app). */
 export const over = (point: { x: number; y: number }, rects: Rect[]): boolean =>
   rects.some(r => point.x >= r.x && point.x < r.x + r.width && point.y >= r.y && point.y < r.y + r.height);

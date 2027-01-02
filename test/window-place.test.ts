@@ -1,6 +1,6 @@
 // spec: brief/client-app.md#окна-приложения (main repository)
 import { describe, expect, it } from 'vitest';
-import { areaOfPlace, boundsAtPoint, boundsOfPlace, over, placeOfBounds } from '../electron/window-place.js';
+import { areaOfPlace, boundsAtPoint, boundsOfPlace, over, placeOfBounds, viewerBounds } from '../electron/window-place.js';
 
 const left = { x: 0, y: 0, width: 1920, height: 1040 };
 const right = { x: 1920, y: 0, width: 2560, height: 1400 };
@@ -29,5 +29,21 @@ describe('the place of a window', () => {
     expect(boundsAtPoint({ x: 10, y: 1030 }, { width: 1100, height: 760 }, [left, right])).toEqual({ x: 0, y: 280, width: 1100, height: 760 });
     expect(over({ x: 10, y: 10 }, [left])).toBe(true);
     expect(over({ x: 1930, y: 10 }, [left])).toBe(false);
+  });
+});
+
+// spec: brief/client-app.md#окно-просмотра (main repository)
+describe('a window of the viewer', () => {
+  const screen = { x: 0, y: 0, width: 1920, height: 1040 };
+  const second = { x: 1920, y: 0, width: 1280, height: 1000 };
+  it('opens where the last one stood, a step aside for each that is open', () => {
+    const last = { x: 2000, y: 100, width: 800, height: 600 };
+    expect(viewerBounds(last, 0, [screen, second])).toEqual(last);
+    expect(viewerBounds(last, 2, [screen, second])).toEqual({ ...last, x: 2048, y: 148 });
+  });
+  it('stays on a screen, and in the middle when its screen is gone', () => {
+    expect(viewerBounds({ x: 1100, y: 500, width: 800, height: 600 }, 4, [screen])).toEqual({ x: 1120, y: 440, width: 800, height: 600 });
+    expect(viewerBounds({ x: 2000, y: 100, width: 800, height: 600 }, 0, [screen])).toBeNull();
+    expect(viewerBounds(null, 0, [screen])).toBeNull();
   });
 });

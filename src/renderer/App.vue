@@ -6,10 +6,9 @@ import UAlert from '@nuxt/ui/components/Alert.vue';
 import UButton from '@nuxt/ui/components/Button.vue';
 import USlideover from '@nuxt/ui/components/Slideover.vue';
 import {
-  AgentMenu, AppShell, CAPABILITIES, ChatScreen, ConsoleScreen, LinkConfirm, ManageScreen, NoticeBar, NoticeSettings, SignIn, t, useLinkConfirm, useSettings,
-} from '@opencck/mercurius-ui';
+  AgentMenu, AppShell, CAPABILITIES, ChatScreen, ConsoleScreen, LinkConfirm, ManageScreen, NoticeBar, NoticeSettings, SignIn, t, useLinkConfirm, useSettings, ViewerWindow } from '@opencck/mercurius-ui';
 import type { ShellMode } from '@opencck/mercurius-ui';
-import { clearDrafts, createAppWindow, createImages, createSession, NOTICE_SETTINGS, unreadOfProject, watchNotices, type AppWindow, type OfflineStore, type Session } from '@opencck/mercurius-ui/app';
+import { clearDrafts, VIEWER_HOST, viewerId, createAppWindow, createImages, createSession, NOTICE_SETTINGS, unreadOfProject, watchNotices, type AppWindow, type OfflineStore, type Session } from '@opencck/mercurius-ui/app';
 import { desktopWindowHost } from './windows.js';
 import type { FileRef } from '@opencck/mercurius-ui/protocol';
 import { CARRIER_EDIT, type Capabilities } from '@opencck/mercurius-ui/carrier';
@@ -32,6 +31,15 @@ const settings = useSettings();
 // spec: brief/client-app.md#окна-приложения (main repository) — this page is a window of the app
 const windowHost = desktopWindowHost(bridge, location.search);
 const win = shallowRef<AppWindow | null>(null);
+// spec: brief/client-app.md#окно-просмотра (main repository) — or a window that shows one thing of a chat: not a window of the app
+const viewing = viewerId(location.search);
+provide(VIEWER_HOST, {
+  open: (id) => {
+    void bridge.viewerOpen(id).catch(() => undefined);
+    return true;
+  },
+  close: () => bridge.windowClose(),
+});
 const capabilities = ref<Capabilities>(desktopCapabilities(null));
 provide(CAPABILITIES, capabilities);
 // spec: brief/client-app.md#вид-чат (main repository) — the menu of the right button asks the main process to copy, paste,
@@ -142,7 +150,7 @@ function connect(address: string): void {
   });
   session.value = s;
   win.value?.dispose();
-  win.value = createAppWindow({ session: s, host: windowHost, view: mode.value === 'console' ? 'console' : 'chat' });
+  win.value = viewing !== null ? null : createAppWindow({ session: s, host: windowHost, view: mode.value === 'console' ? 'console' : 'chat' });
   // the main process knows where the agent is: the address here is only what the shell shows
   s.start(address);
 }
@@ -265,7 +273,9 @@ onMounted(async () => {
     card: t('desktop.noticeCard'), finished: t('desktop.noticeFinished'), file: t('desktop.noticeFile'), agent: 'Mercurius',
   }), { wants: kind => settings.state[NOTICE_SETTINGS[kind]] === 'on' }));
   // spec: brief/client-app.md#уведомления-и-отметки (main repository) — the unread of the project chosen on the icon, and a chat read when the window is looked at
-  stops.push(watch(() => unreadOfProject(agent.value, win.value?.self.value.project ?? null), n => bridge.unread(n)));
+  if (viewing === null) {
+    stops.push(watch(() => unreadOfProject(agent.value, win.value?.self.value.project ?? null), n => bridge.unread(n)));
+  }
   const seen = (): void => session.value?.seen();
   window.addEventListener('focus', seen);
   stops.push(() => window.removeEventListener('focus', seen));
@@ -303,6 +313,7 @@ onUnmounted(() => {
         </p>
       </SignIn>
     </AppShell>
+    <ViewerWindow v-else-if="viewing !== null" :id="viewing" :session="session" :images="images" :download="download" :open-link="openLink" />
     <AppShell v-else :server="server" :state="shellState" :mode="mode" :session="session" :open-link="openLink" @sign-out="signOut" @update:mode="setMode">
       <template #agent>
         <AgentMenu :agents="agentList" :current="currentAgent" @select="select" @add="addAgent" @forget="forgetAgent" />

@@ -133,6 +133,7 @@ const bridge: Bridge = {
   offlineClear: () => ipcRenderer.invoke('offline:clear'),
 
   windowOpen: (id, at, place) => ipcRenderer.invoke('windows:open', String(id), at === null ? null : { x: Number(at.x), y: Number(at.y) }, JSON.parse(JSON.stringify(place ?? null)) as unknown),
+  viewerOpen: (id) => ipcRenderer.invoke('viewers:open', String(id)) as Promise<boolean>,
   windowFocus: (id) => { ipcRenderer.send('windows:focus', String(id)); },
   windowClose: () => { ipcRenderer.send('windows:close'); },
   windowPointer: () => ipcRenderer.invoke('windows:pointer'),

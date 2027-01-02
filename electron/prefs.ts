@@ -18,9 +18,11 @@ export type Prefs = {
   /** ask the releases once a day whether a newer version is out, and offer it */
   updates: boolean;
   bounds: Bounds | null;
+  /** where the last window of the viewer stood */
+  viewer: Bounds | null;
 };
 
-export const DEFAULT_PREFS: Prefs = Object.freeze({ closeToTray: false, autostart: false, shortcut: true, notifications: true, updates: true, bounds: null });
+export const DEFAULT_PREFS: Prefs = Object.freeze({ closeToTray: false, autostart: false, shortcut: true, notifications: true, updates: true, bounds: null, viewer: null });
 /** what the page may change (the bounds are the main process's own) */
 export const PAGE_PREFS = ['closeToTray', 'autostart', 'shortcut', 'notifications', 'updates'] as const;
 export type PagePref = (typeof PAGE_PREFS)[number];
@@ -43,7 +45,7 @@ export async function loadPrefs(file: string): Promise<Prefs> {
     const v: unknown = JSON.parse(await readFile(file, 'utf8'));
     const o = typeof v === 'object' && v !== null ? v as Record<string, unknown> : {};
     const flag = (k: PagePref): boolean => (typeof o[k] === 'boolean' ? o[k] : DEFAULT_PREFS[k]);
-    return { closeToTray: flag('closeToTray'), autostart: flag('autostart'), shortcut: flag('shortcut'), notifications: flag('notifications'), updates: flag('updates'), bounds: boundsOf(o.bounds) };
+    return { closeToTray: flag('closeToTray'), autostart: flag('autostart'), shortcut: flag('shortcut'), notifications: flag('notifications'), updates: flag('updates'), bounds: boundsOf(o.bounds), viewer: boundsOf(o.viewer) };
   } catch {
     return { ...DEFAULT_PREFS };
   }
